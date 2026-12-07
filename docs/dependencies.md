@@ -38,7 +38,7 @@ still request older versions. Keep overrides scoped to those parents.
 | Parent | Dependency | Version | Reason |
 | --- | --- | --- | --- |
 | Lido key-validation | piscina | 4.9.4 | Fix prototype-pollution worker options |
-| ethers providers | ws | 8.22.0 | Fix memory disclosure and resource exhaustion |
+| ethers providers | ws | 8.23.1 | Fix memory disclosure and resource exhaustion |
 | Hardhat | undici | 6.29.1 | Fix HTTP security issues and remove vulnerable busboy |
 | Hardhat | uuid | 11.1.1 | Fix buffer bounds handling |
 | Hardhat | adm-zip | 0.6.1 | Fix archive extraction and decompression issues |

@@ -121,7 +121,7 @@
   },
   "resolutions": {
     "piscina": "4.9.4",
-    "**/@ethersproject/providers/ws": "8.22.0",
+    "**/@ethersproject/providers/ws": "8.23.1",
     "**/hardhat/undici": "6.29.1",
     "**/hardhat/uuid": "11.1.1",
     "**/hardhat/adm-zip": "0.6.1",
