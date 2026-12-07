@@ -1,5 +1,3 @@
-import { NonEmptyArray } from './configuration';
-
 /**
  * Config values that are secrets. An RPC URL carries the provider key, and a
  * Keys API URL counts as a secret too. Each value can also come from a file
@@ -23,23 +21,11 @@ export const URL_LIST_ENVS: readonly string[] = [
 ];
 
 /**
- * Parses a URL list. URLs are separated by commas or white space, including
- * new lines. A trailing `/` is dropped. An empty list gives `undefined`, as if
- * the value is not set.
+ * Splits a comma-separated URL list. The env value and the file content of a
+ * list go through this one function.
  */
-export const parseUrlList = (
-  value: unknown,
-): NonEmptyArray<string> | undefined => {
-  if (value === undefined || value === null) return undefined;
-
-  const text = Array.isArray(value) ? value.join(',') : String(value);
-  const urls = text
-    .split(/[\s,]+/)
-    .map((url) => url.replace(/\/$/, ''))
-    .filter((url) => url !== '');
-
-  return urls.length > 0 ? (urls as NonEmptyArray<string>) : undefined;
-};
+export const parseUrlList = (value?: string) =>
+  value?.split(',').map((url: string) => url.replace(/\/$/, '').trim());
 
 /**
  * The secret values of a config for log masking. A wallet key is also

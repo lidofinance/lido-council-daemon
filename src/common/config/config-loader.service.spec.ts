@@ -283,10 +283,7 @@ describe('ConfigLoaderService base spec', () => {
       for (const name of SECRET_ENVS) {
         files[name] = `${valueFor(name, 'file')}\n`;
       }
-      files.empty = ' \n';
-      files.separators = ',\n, ';
-      files['list-commas'] = 'https://a.example.com/, https://b.example.com';
-      files['list-lines'] = 'https://a.example.com\nhttps://b.example.com/\n';
+      files.list = 'https://a.example.com/, https://b.example.com\n';
 
       jest
         .spyOn(configLoaderService, 'readFile')
@@ -320,20 +317,6 @@ describe('ConfigLoaderService base spec', () => {
       expect(config[name]).toEqual(expectedFor(name, 'file'));
     });
 
-    test.each(URL_LIST_ENVS)(
-      '%s from a file without URLs fails',
-      async (name) => {
-        await expect(
-          configLoaderService.loadSecrets(
-            plainToClass(InMemoryConfiguration, {
-              ...DEFAULTS,
-              [`${name}_FILE`]: 'separators',
-            }),
-          ),
-        ).rejects.toThrow(`${name}_FILE holds no URLs`);
-      },
-    );
-
     test.each(SECRET_ENVS)('%s from file wins over env', async (name) => {
       const config = await configLoaderService.loadSecrets(
         plainToClass(InMemoryConfiguration, {
@@ -346,27 +329,11 @@ describe('ConfigLoaderService base spec', () => {
       expect(config[name]).toEqual(expectedFor(name, 'file'));
     });
 
-    test.each(SECRET_ENVS)('%s from an empty file fails', async (name) => {
-      await expect(
-        configLoaderService.loadSecrets(
-          plainToClass(InMemoryConfiguration, {
-            ...DEFAULTS,
-            [`${name}_FILE`]: 'empty',
-          }),
-        ),
-      ).rejects.toThrow(`${name}_FILE points to an empty file`);
-    });
-
-    test.each(
-      URL_LIST_ENVS.flatMap((name) => [
-        [name, 'list-commas'],
-        [name, 'list-lines'],
-      ]),
-    )('%s from a %s file', async (name, file) => {
+    test.each(URL_LIST_ENVS)('%s from a list file', async (name) => {
       const config = await configLoaderService.loadSecrets(
         plainToClass(InMemoryConfiguration, {
           ...DEFAULTS,
-          [`${name}_FILE`]: file,
+          [`${name}_FILE`]: 'list',
         }),
       );
 
@@ -382,7 +349,7 @@ describe('ConfigLoaderService base spec', () => {
       const config = await configLoaderService.loadSecrets(
         plainToClass(InMemoryConfiguration, {
           ...withoutRpcUrl,
-          PROVIDERS_URLS_FILE: 'list-lines',
+          PROVIDERS_URLS_FILE: 'list',
         }),
       );
 
@@ -422,7 +389,6 @@ describe('ConfigLoaderService base spec', () => {
     test.each([
       ['https://a.example.com,https://b.example.com/', 2],
       ['https://a.example.com, https://b.example.com', 2],
-      ['https://a.example.com\nhttps://b.example.com\n', 2],
       ['https://a.example.com/', 1],
     ])('parses %j', (value, count) => {
       const urls = parseUrlList(value);
@@ -431,12 +397,9 @@ describe('ConfigLoaderService base spec', () => {
       urls?.forEach((url) => expect(url).not.toMatch(/[\s,]|\/$/));
     });
 
-    test.each([undefined, null, '', ' , \n'])(
-      'gives undefined for %j',
-      (value) => {
-        expect(parseUrlList(value)).toBeUndefined();
-      },
-    );
+    test('gives undefined without a value', () => {
+      expect(parseUrlList(undefined)).toBeUndefined();
+    });
   });
 
   describe('log level', () => {

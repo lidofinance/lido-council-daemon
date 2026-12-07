@@ -10,12 +10,11 @@ describe('ConfigModule', () => {
   const originalEnv = process.env;
   const dir = mkdtempSync(join(tmpdir(), 'council-config-'));
   const rpcUrlFile = join(dir, 'rpc-url');
-  const emptyFile = join(dir, 'empty');
+  const missingFile = join(dir, 'missing');
   const keyedRpcUrlFile = join(dir, 'keyed-rpc-url');
   // A capital letter makes the key look random to the masking rules.
   const rpcKey = `K${randomBytes(16).toString('hex')}`;
   writeFileSync(rpcUrlFile, 'https://eth.example.com\n');
-  writeFileSync(emptyFile, '\n');
   writeFileSync(keyedRpcUrlFile, `https://eth.example.com/v2/${rpcKey}\n`);
 
   const ENV = {
@@ -103,13 +102,15 @@ describe('ConfigModule', () => {
     );
   });
 
-  it('logs an empty secret file as JSON and exits with 1', async () => {
-    process.env = { ...ENV, RPC_URL_FILE: emptyFile };
+  it('logs a missing secret file as JSON and exits with 1', async () => {
+    process.env = { ...ENV, RPC_URL_FILE: missingFile };
 
     await expect(load()).rejects.toThrow('process.exit');
 
     expect(exit).toHaveBeenCalledWith(1);
-    expect(stderr.join('')).toContain('RPC_URL_FILE points to an empty file');
+    expect(stderr.join('')).toContain(
+      'Failed to load ENV variable from the RPC_URL_FILE',
+    );
     expect(JSON.parse(stderr[0])).toMatchObject({
       level: 'error',
       message: 'Cannot load the config',

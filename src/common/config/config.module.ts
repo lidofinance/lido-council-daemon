@@ -84,7 +84,7 @@ export class ConfigModule {
                   });
                 });
               } else {
-                // A secret file that is missing, empty or unreadable
+                // A secret file that is missing or unreadable
                 logger.error('Cannot load the config', {
                   context: 'ConfigModule',
                   error,

@@ -56,10 +56,9 @@ These values can come from a file: `WALLET_PRIVATE_KEY`,
 `WALLET_PRIVATE_KEY_2`, `RPC_URL`, `PROVIDERS_URLS`,
 `EVM_CHAIN_DATA_BUS_PROVIDER_URL`, `EVM_CHAIN_DATA_BUS_PROVIDERS_URLS`,
 `KEYS_API_URL` and `KEYS_API_HOST`. Set `<NAME>_FILE` to the file path. The
-file wins over the env value. The daemon trims white space around the value.
-It fails at startup if the file is empty or a list file holds no URLs. A list
-file holds URLs separated by commas or new lines. The daemon masks these values
-in its logs.
+file wins over the env value. The daemon removes line breaks from the file. A
+list file holds the same comma-separated value as the env variable. The daemon masks these values in its
+logs.
 
 ```env
 RPC_URL_FILE=/run/secrets/rpc-url
