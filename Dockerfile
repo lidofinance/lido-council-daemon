@@ -8,7 +8,13 @@ COPY src/abi ./src/abi
 RUN yarn install --frozen-lockfile --non-interactive
 COPY tsconfig*.json nest-cli.json ./
 COPY src ./src
-RUN yarn build
+RUN yarn build && mkdir -p /out/cache
+
+ARG BUILD_VERSION=dev
+ARG BUILD_BRANCH=dev
+ARG BUILD_COMMIT=dev
+COPY scripts/write-build-info.cjs ./scripts/
+RUN node scripts/write-build-info.cjs
 
 FROM dhi.io/node:24.22.3-debian13-dev@sha256:75d0a7b74a0b0a1c1d4ade58f26405c79120b3e2477f4f3c9e49e7ce830246ef AS dependencies
 
@@ -20,7 +26,7 @@ RUN yarn install --production --frozen-lockfile --non-interactive --ignore-scrip
 
 FROM dhi.io/node:24.22.3-debian13@sha256:873f89d5345578fe721ce9329924aea5e76028930eb18fa9cd59d036468fc693
 
-# The base image starts as uid 1000. The build steps below need root.
+# The base image starts as uid 1000. WORKDIR must create /council as root.
 USER 0
 
 ENV PORT=3000
@@ -32,21 +38,8 @@ COPY --from=building /council/dist ./dist
 COPY --from=dependencies /council/node_modules ./node_modules
 COPY package.json ./
 COPY scripts/check-runtime.cjs ./scripts/check-runtime.cjs
-
-# The runtime base has no shell and no package manager, so node runs the
-# build steps in exec form.
-RUN ["node", "-e", "require('fs').mkdirSync('cache'); require('fs').chownSync('cache', 1000, 1000);"]
-
-ARG BUILD_VERSION=dev
-ARG BUILD_BRANCH=dev
-ARG BUILD_COMMIT=dev
-# The build fails on an empty value and on a version longer than 31 bytes,
-# the limit of guardian messages
-RUN ["node", "-e", " \
-  const info = { version: process.env.BUILD_VERSION, branch: process.env.BUILD_BRANCH, commit: process.env.BUILD_COMMIT }; \
-  for (const [field, value] of Object.entries(info)) if (!value) throw new Error('BUILD_' + field.toUpperCase() + ' is empty'); \
-  if (Buffer.byteLength(info.version) > 31) throw new Error('BUILD_VERSION is longer than 31 bytes'); \
-  require('fs').writeFileSync('build-info.json', JSON.stringify(info));"]
+COPY --from=building --chown=1000:1000 /out/cache ./cache
+COPY --from=building /council/build-info.json ./
 
 USER 1000:1000
 
