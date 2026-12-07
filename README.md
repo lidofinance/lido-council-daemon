@@ -323,7 +323,8 @@ yarn lint
 
 Dependencies use exact versions. See [dependency maintenance](docs/dependencies.md)
 for security overrides and compatibility checks. The Docker runtime contains
-production dependencies only. HTTP and HTTPS RPC requests use fresh connections.
+production dependencies only. The image builds on Docker Hardened Images
+(`dhi.io/node`, Debian 13): run `docker login dhi.io` once before `docker build`. HTTP and HTTPS RPC requests use fresh connections.
 
 ### Copy env file for development and print your RPC_URL
 
