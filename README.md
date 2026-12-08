@@ -129,6 +129,10 @@ KEYS_API_DB_PASSWORD=test
 
 The Keys-API is publicly available, and more information can be found at https://github.com/lidofinance/lido-keys-api.
 
+Keys API has its own log level names (`error`, `warning`, `notice`, `info`,
+`debug`), so the compose file sets its level from `KEYS_API_LOG_LEVEL`
+(default `info`) and not from `LOG_LEVEL`.
+
 ### Example ENV Config File
 
 <details>
@@ -213,7 +217,7 @@ services:
     container_name: keys_api_service_api
     environment:
       - PORT=3001
-      - LOG_LEVEL=${LOG_LEVEL}
+      - LOG_LEVEL=${KEYS_API_LOG_LEVEL:-info}
       - LOG_FORMAT=${LOG_FORMAT}
       - CHAIN_ID=${CHAIN_ID}
       - PROVIDERS_URLS=${RPC_URL}
@@ -235,6 +239,7 @@ services:
       - PORT=3000
       - LOG_LEVEL=${LOG_LEVEL}
       - LOG_FORMAT=${LOG_FORMAT}
+      - CHAIN_ID=${CHAIN_ID}
       - RPC_URL=${RPC_URL}
       - WALLET_PRIVATE_KEY=${WALLET_PRIVATE_KEY}
       - WALLET_PRIVATE_KEY_2=${WALLET_PRIVATE_KEY_2}
@@ -382,15 +387,15 @@ $ yarn test:e2e
 $ yarn test:cov
 ```
 
-Fork e2e tests need an archive-capable Hoodi `RPC_URL` (chain ID 560048),
+Fork e2e tests need a Hoodi `RPC_URL` (chain ID 560048),
 Docker, and a new test-only `WALLET_PRIVATE_KEY`. Set
 `PROVIDERS_URLS=http://127.0.0.1:8545` and
 `EVM_CHAIN_DATA_BUS_PROVIDER_URL=http://127.0.0.1:8545` so daemon calls use
 the local Hardhat fork. The upstream RPC supplies read-only fork state.
 Do not use a production wallet. `yarn test:e2e` runs the preflight first.
-Missing historical state blocks the fork tests even when ordinary RPC reads work.
-The EDF transition suite uses Hoodi block `3250000` and checks that the starting
-DSM version is v4. The other suites fork the current head.
+All fork suites use the current Hoodi head, so the node needs no archive. It
+must serve the state of the fork block while the suite runs. The EDF suite
+requires DSM v5 at that head.
 
 The suite pulls pinned Keys API and PostgreSQL images. It creates
 `council-e2e-keys-api`, `council-e2e-pgdb` and `council-e2e-network`.

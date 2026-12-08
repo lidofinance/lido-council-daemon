@@ -29,7 +29,7 @@ export const parseUrlList = (value?: string) =>
 
 /**
  * The secret values of a config for log masking. A wallet key is also
- * masked in lower case, with and without the `0x` prefix.
+ * masked without the `0x` prefix, and in lower case with and without it.
  */
 export const secretValues = (config: object): string[] => {
   const source = config as Record<string, unknown>;
@@ -42,8 +42,9 @@ export const secretValues = (config: object): string[] => {
     if (typeof key !== 'string' || key === '') continue;
 
     const lower = key.toLowerCase();
-    const bare = lower.startsWith('0x') ? lower.slice(2) : lower;
-    values.push(bare, `0x${bare}`);
+    const prefixed = lower.startsWith('0x');
+    const bare = prefixed ? lower.slice(2) : lower;
+    values.push(bare, `0x${bare}`, prefixed ? key.slice(2) : key);
   }
 
   return [...new Set(values)];
@@ -64,48 +65,97 @@ const decode = (value: string) => {
   }
 };
 
+const parseUrl = (secret: string): URL | undefined => {
+  try {
+    const url = new URL(secret);
+    return URL_SCHEMES.includes(url.protocol) ? url : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
+/** The key-like values among URL parts, in the raw and decoded spelling. */
+const keyLike = (parts: string[]) =>
+  parts.flatMap((part) => [part, decode(part)]).filter(isKeyLike);
+
 /**
- * The key-like parts of a URL secret. A URL without one is masked whole, so
- * its host and path count as the key. Another secret is a key as a whole.
+ * The key-like parts of a URL secret. A URL without one among the decoded
+ * values of its path and query is masked whole, so its host and path count
+ * as a key. The raw spellings are keys too, because a log line holds the URL
+ * as it was written. Another secret is a key as a whole.
  */
 const secretKeys = (secret: string): string[] => {
-  let url: URL;
-  try {
-    url = new URL(secret);
-  } catch {
-    return [secret];
-  }
-  if (!URL_SCHEMES.includes(url.protocol)) return [secret];
+  const url = parseUrl(secret);
+  if (!url) return [secret];
 
-  const keys = [
-    ...url.pathname.split('/'),
-    ...url.searchParams.values(),
-    url.username,
-    url.password,
-  ]
+  const path = url.pathname.split('/');
+  const rawQuery = url.search
+    .slice(1)
+    .split('&')
+    .map((pair) => pair.slice(pair.indexOf('=') + 1));
+  const decoded = [...path, ...url.searchParams.values()]
     .map(decode)
     .filter(isKeyLike);
+  const whole = decoded.length > 0 ? [] : [`${url.host}${url.pathname}`];
 
-  return keys.length > 0 ? keys : [`${url.host}${url.pathname}`];
+  return [
+    ...decoded,
+    ...whole,
+    ...keyLike([...path, ...rawQuery, url.username, url.password]),
+  ];
 };
 
 const escapeRegExp = (value: string) =>
   value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+/** The rest of a cut value, up to the next separator. */
+const TAIL = '[^\\s"\'`,;)\\]}]*';
+
+/**
+ * The rest of a URL authority. A password can hold a separator of `TAIL`,
+ * so the userinfo and the host are masked up to the first `/`.
+ */
+const AUTHORITY_TAIL = '[^\\s/]*';
+
+/**
+ * The start of the userinfo of a URL secret, in the shape it has inside the
+ * URL. With a password it is `//<username>:`, so the username stays readable
+ * as a plain word in other log lines. Without a password the username is the
+ * credential, and it is `//<username>`.
+ */
+const userinfoStarts = (secret: string): string[] => {
+  const url = parseUrl(secret);
+  if (!url || (!url.username && !url.password)) return [];
+
+  const end = url.password ? ':' : '';
+  return [url.username, decode(url.username)].map(
+    (username) => `//${username}${end}`,
+  );
+};
+
 /**
  * Patterns for the start of each key. A library can cut a long error text
  * before the logger masks it, and the cut can split a key. These patterns
- * mask the piece that is left when it has at least 8 characters.
+ * mask the piece that is left when it has at least 8 characters. A URL with
+ * userinfo is masked from the userinfo on, because a cut URL can still hold
+ * the whole password.
  */
 export const secretPrefixPatterns = (config: object): RegExp[] => {
-  const prefixes = secretValues(config)
+  const secrets = secretValues(config);
+  const prefixes = secrets
     .flatMap(secretKeys)
     .map((key) => key.slice(0, KEY_PREFIX_LENGTH))
     .filter((prefix) => prefix.length === KEY_PREFIX_LENGTH);
+  const userinfo = secrets.flatMap(userinfoStarts);
 
-  return [...new Set(prefixes)].map(
-    (prefix) => new RegExp(`${escapeRegExp(prefix)}[^\\s"'\`,;)\\]}]*`),
-  );
+  return [
+    ...[...new Set(prefixes)].map(
+      (start) => new RegExp(`${escapeRegExp(start)}${TAIL}`),
+    ),
+    ...[...new Set(userinfo)].map(
+      (start) => new RegExp(`${escapeRegExp(start)}${AUTHORITY_TAIL}${TAIL}`),
+    ),
+  ];
 };
 
 /** The `cleanSecrets` options for a config. */

@@ -280,16 +280,21 @@ async function waitForContainerRunning(
   retries = 72,
   interval = 2500,
 ) {
+  let status: string | undefined;
+  let health: string | undefined;
+
   for (let i = 0; i < retries; i++) {
     const containerInfo = await container.inspect();
-    const status = containerInfo.State.Status;
+    status = containerInfo.State.Status;
+    health = containerInfo.State.Health?.Status;
 
-    const health = containerInfo.State.Health?.Status;
     if (status === 'running' && (!health || health === 'healthy')) {
       console.log(`Container ${container.id} is running`);
       return;
     }
-    if (status === 'exited' || status === 'dead' || health === 'unhealthy') {
+    // Docker keeps probing an unhealthy container, and a slow start can
+    // still turn healthy. Only a stopped container fails at once.
+    if (status === 'exited' || status === 'dead') {
       throw new Error(
         `Container ${container.id} failed to start: status=${status}, health=${health}`,
       );
@@ -302,9 +307,9 @@ async function waitForContainerRunning(
   }
 
   throw new Error(
-    `Container did not start running after ${
+    `Container ${container.id} did not start running after ${
       (retries * interval) / 1000
-    } seconds`,
+    } seconds: status=${status}, health=${health}`,
   );
 }
 
