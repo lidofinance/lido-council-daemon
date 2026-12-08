@@ -49,13 +49,32 @@ export class DataBusClient {
       dataBytes,
       {
         nonce,
-        maxPriorityFeePerGas: this.priorityFee,
+        ...(await this.getFeeOverrides()),
       },
     );
     // Use waitForTransactionWithFallback instead of tx.wait() to avoid hanging forever
     // when provider fails.
     await this.provider.waitForTransactionWithFallback(tx.hash);
     return tx;
+  }
+
+  /**
+   * Fee fields for the configured priority fee.
+   * The fee cap is built from the same priority fee, so it can never fall
+   * below it: twice the base fee of the latest block plus the priority fee.
+   * Without a configured priority fee, or on a chain with no base fee, the
+   * wallet prices the transaction itself.
+   */
+  private async getFeeOverrides() {
+    if (!this.priorityFee) return {};
+
+    const { baseFeePerGas } = await this.provider.getBlock('latest');
+    if (!baseFeePerGas) return {};
+
+    return {
+      maxPriorityFeePerGas: this.priorityFee,
+      maxFeePerGas: baseFeePerGas.mul(2).add(this.priorityFee),
+    };
   }
 
   async sendMessage<EventName extends MessagesNames>(

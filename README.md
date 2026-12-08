@@ -41,7 +41,8 @@ The EVM Chain transport sends transactions from the active delegate wallet.
 
 `EVM_CHAIN_DATA_BUS_PRIORITY_FEE_GWEI` sets the priority fee of these
 transactions, in gwei. It is optional. Without it, the wallet pays its default
-priority fee of 1.5 gwei.
+priority fee of 1.5 gwei. With it, the fee cap is twice the base fee of the
+latest block plus this priority fee.
 
 ```env
 EVM_CHAIN_DATA_BUS_PRIORITY_FEE_GWEI=0.01

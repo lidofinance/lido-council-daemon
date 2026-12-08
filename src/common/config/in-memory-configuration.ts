@@ -45,6 +45,17 @@ class IsEthereumPrivateKey implements ValidatorConstraintInterface {
   }
 }
 
+@ValidatorConstraint({ name: 'isNotNegative', async: false })
+class IsNotNegative implements ValidatorConstraintInterface {
+  validate(value: unknown): boolean {
+    return BigNumber.isBigNumber(value) && !value.isNegative();
+  }
+
+  defaultMessage(args?: ValidationArguments): string {
+    return `${args?.property ?? 'value'} must not be negative`;
+  }
+}
+
 @Injectable()
 @implementationOf(Configuration)
 export class InMemoryConfiguration implements Configuration {
@@ -240,5 +251,6 @@ export class InMemoryConfiguration implements Configuration {
     { toClassOnly: true },
   )
   @IsInstance(BigNumber)
+  @Validate(IsNotNegative)
   EVM_CHAIN_DATA_BUS_PRIORITY_FEE_GWEI?: BigNumber;
 }

@@ -752,5 +752,22 @@ describe('ConfigLoaderService base spec', () => {
     test('rejects a value that is not a number', () => {
       expect(() => load('abc')).toThrow();
     });
+
+    test('rejects a negative value', async () => {
+      const [validationErrors] = await extractError(
+        configLoaderService.loadSecrets(load('-0.01')),
+      );
+
+      toHaveProblemWithRecords(
+        ['EVM_CHAIN_DATA_BUS_PRIORITY_FEE_GWEI'],
+        validationErrors,
+      );
+    });
+
+    test('accepts zero', async () => {
+      const config = await configLoaderService.loadSecrets(load('0'));
+
+      expect(config.EVM_CHAIN_DATA_BUS_PRIORITY_FEE_GWEI?.isZero()).toBe(true);
+    });
   });
 });
