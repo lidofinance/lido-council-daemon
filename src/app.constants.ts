@@ -4,14 +4,15 @@ import { join } from 'path';
 import { formatBytes32String } from 'ethers/lib/utils';
 
 export interface BuildInfo {
-  version: string;
   branch: string;
   commit: string;
 }
 
 /**
- * The image writes `build-info.json` at build time. The repository keeps a
- * `dev` copy for local runs.
+ * The image holds `build-info.json` with the branch and the commit of its
+ * build. The repository keeps the file with placeholders: a build pipeline
+ * fills them in the checkout, or the image build writes the file from its
+ * build args.
  */
 export const readBuildInfo = (
   path = join(appRoot.path, 'build-info.json'),
@@ -23,7 +24,7 @@ export const readBuildInfo = (
     throw new Error(`Cannot read build info from ${path}: ${error}`);
   }
 
-  for (const field of ['version', 'branch', 'commit'] as const) {
+  for (const field of ['branch', 'commit'] as const) {
     if (typeof info[field] !== 'string' || info[field] === '') {
       throw new Error(`Build info in ${path} has no ${field}`);
     }
@@ -46,10 +47,31 @@ export const assertVersionFitsBytes32 = (version: string): void => {
   }
 };
 
+/**
+ * The image starts the app with `node`, without yarn, so
+ * `npm_package_version` is not set. The version is read from `package.json`.
+ */
+export const readPackageVersion = (
+  path = join(appRoot.path, 'package.json'),
+): string => {
+  let version: unknown;
+  try {
+    version = JSON.parse(readFileSync(path, 'utf-8')).version;
+  } catch (error) {
+    throw new Error(`Cannot read the app version from ${path}: ${error}`);
+  }
+
+  if (typeof version !== 'string' || version === '') {
+    throw new Error(`${path} has no version`);
+  }
+
+  return version;
+};
+
 const buildInfo = readBuildInfo();
 
 export const APP_NAME = 'lido-council-daemon';
-export const APP_VERSION = buildInfo.version;
+export const APP_VERSION = readPackageVersion();
 export const APP_BRANCH = buildInfo.branch;
 export const APP_COMMIT = buildInfo.commit;
 export const APP_DESCRIPTION = process.env.npm_package_description;

@@ -10,11 +10,15 @@ COPY tsconfig*.json nest-cli.json ./
 COPY src ./src
 RUN yarn build && mkdir -p /out/cache
 
-ARG BUILD_VERSION=dev
-ARG BUILD_BRANCH=dev
-ARG BUILD_COMMIT=dev
+# Read at startup for the build_info labels. A build with BUILD_COMMIT writes build-info.json from
+# the build args. A build without it keeps the file of the checkout. BUILD_VERSION is accepted and
+# not used: the version comes from package.json.
+ARG BUILD_VERSION
+ARG BUILD_BRANCH
+ARG BUILD_COMMIT
+COPY build-info.json ./
 COPY scripts/write-build-info.cjs ./scripts/
-RUN node scripts/write-build-info.cjs
+RUN if [ -n "$BUILD_COMMIT" ]; then node scripts/write-build-info.cjs; fi
 
 FROM dhi.io/node:24.22.3-debian13-dev@sha256:75d0a7b74a0b0a1c1d4ade58f26405c79120b3e2477f4f3c9e49e7ce830246ef AS dependencies
 

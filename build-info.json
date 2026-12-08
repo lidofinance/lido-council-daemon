@@ -1,1 +1,4 @@
-{ "version": "dev", "branch": "dev", "commit": "dev" }
+{
+  "branch": "REPLACE_WITH_BRANCH",
+  "commit": "REPLACE_WITH_COMMIT"
+}

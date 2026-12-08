@@ -1,23 +1,21 @@
-import { mkdtempSync, writeFileSync } from 'fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
-import { assertVersionFitsBytes32, readBuildInfo } from './app.constants';
+import {
+  APP_VERSION,
+  assertVersionFitsBytes32,
+  readBuildInfo,
+  readPackageVersion,
+} from './app.constants';
 
 describe('build info', () => {
   const dir = mkdtempSync(join(tmpdir(), 'council-build-info-'));
 
-  it('reads version, branch and commit from the file', () => {
+  it('reads branch and commit from the file', () => {
     const path = join(dir, 'present.json');
-    writeFileSync(
-      path,
-      JSON.stringify({ version: '4.2.0', branch: 'main', commit: 'abc1234' }),
-    );
+    writeFileSync(path, JSON.stringify({ branch: 'main', commit: 'abc1234' }));
 
-    expect(readBuildInfo(path)).toEqual({
-      version: '4.2.0',
-      branch: 'main',
-      commit: 'abc1234',
-    });
+    expect(readBuildInfo(path)).toEqual({ branch: 'main', commit: 'abc1234' });
   });
 
   it('fails when the file is missing', () => {
@@ -30,9 +28,30 @@ describe('build info', () => {
 
   it('fails when a field is missing', () => {
     const path = join(dir, 'no-commit.json');
-    writeFileSync(path, JSON.stringify({ version: '4.2.0', branch: 'main' }));
+    writeFileSync(path, JSON.stringify({ branch: 'main' }));
 
     expect(() => readBuildInfo(path)).toThrow('has no commit');
+  });
+
+  it('reads the version from a package file', () => {
+    const path = join(dir, 'package.json');
+    writeFileSync(path, JSON.stringify({ name: 'app', version: '4.2.0' }));
+
+    expect(readPackageVersion(path)).toBe('4.2.0');
+  });
+
+  it('fails when the package file has no version', () => {
+    const path = join(dir, 'no-version.json');
+    writeFileSync(path, JSON.stringify({ name: 'app' }));
+
+    expect(() => readPackageVersion(path)).toThrow('has no version');
+  });
+
+  it('takes the app version from package.json of the repository', () => {
+    expect(APP_VERSION).toBe(
+      JSON.parse(readFileSync(join(__dirname, '..', 'package.json'), 'utf-8'))
+        .version,
+    );
   });
 
   it('accepts a version of 31 bytes', () => {
