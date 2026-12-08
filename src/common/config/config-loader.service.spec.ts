@@ -403,7 +403,7 @@ describe('ConfigLoaderService base spec', () => {
   });
 
   describe('log level', () => {
-    test.each(['error', 'warn', 'info', 'debug'])(
+    test.each(['error', 'warning', 'notice', 'info', 'debug'])(
       'accepts %s',
       async (level) => {
         await expect(
@@ -417,7 +417,7 @@ describe('ConfigLoaderService base spec', () => {
       },
     );
 
-    test.each(['warning', 'notice'])('rejects %s', async (level) => {
+    test.each(['warn', 'verbose'])('rejects %s', async (level) => {
       await expect(
         validateOrReject(
           plainToClass(InMemoryConfiguration, {

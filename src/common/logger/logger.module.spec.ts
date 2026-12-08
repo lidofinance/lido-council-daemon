@@ -395,7 +395,7 @@ describe('LoggerModule secret masking', () => {
   it('masks secrets in config validation errors', async () => {
     const invalid = plainToClass(InMemoryConfiguration, {
       ...ENV,
-      LOG_LEVEL: 'warning',
+      LOG_LEVEL: 'verbose',
     });
     const errors = await validate(invalid, {
       validationError: { target: false, value: false },
@@ -418,21 +418,26 @@ describe('LoggerModule secret masking', () => {
   });
 
   it.each([
-    ['error', 'error'],
-    ['warn', 'warn'],
-    ['info', 'log'],
-    ['debug', 'debug'],
-  ] as const)('writes records at LOG_LEVEL=%s', async (level, method) => {
-    const { logger, capture } = await createLogger({
-      ...config,
-      LOG_LEVEL: level,
-    });
+    ['error', 'error', 'error', 'warn'],
+    ['warning', 'warn', 'warn', 'log'],
+    ['notice', 'log', 'info', 'debug'],
+    ['info', 'log', 'info', 'debug'],
+    ['debug', 'debug', 'debug', undefined],
+  ] as const)(
+    'writes records at LOG_LEVEL=%s and none below it',
+    async (level, method, recordLevel, lowerMethod) => {
+      const { logger, capture } = await createLogger({
+        ...config,
+        LOG_LEVEL: level,
+      });
 
-    logger[method]?.(`a ${level} record`);
+      if (lowerMethod) logger[lowerMethod]?.('a record below the level');
+      logger[method]?.(`a ${level} record`);
 
-    expect(capture.lines).toHaveLength(1);
-    expect(JSON.parse(capture.lines[0]).level).toBe(level);
-  });
+      expect(capture.lines).toHaveLength(1);
+      expect(JSON.parse(capture.lines[0]).level).toBe(recordLevel);
+    },
+  );
 
   it('dumps every config field with secrets masked', async () => {
     const withEnv = plainToClass(InMemoryConfiguration, {

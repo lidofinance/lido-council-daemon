@@ -18,6 +18,7 @@ import {
   ValidatorConstraintInterface,
 } from 'class-validator';
 import { Injectable } from '@nestjs/common';
+import { LOG_LEVELS } from 'common/logger/winston-level';
 import { Configuration, PubsubService, NonEmptyArray } from './configuration';
 import { implementationOf } from '../di/decorators/implementationOf';
 import { ethers, BigNumber } from 'ethers';
@@ -58,7 +59,7 @@ export class InMemoryConfiguration implements Configuration {
   PORT = 3000;
 
   @IsNotEmpty()
-  @IsIn(['error', 'warn', 'info', 'debug'])
+  @IsIn(LOG_LEVELS)
   LOG_LEVEL = 'info';
 
   @IsString()

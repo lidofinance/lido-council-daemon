@@ -2,6 +2,7 @@ import * as winston from 'winston';
 import { cleanSecrets } from '@lido-nestjs/logger';
 import type { Configuration } from 'common/config/configuration';
 import { logMaskOptions } from 'common/config/secrets';
+import { toWinstonLevel } from './winston-level';
 
 /**
  * Options of the app logger. They live outside the logger module, so the
@@ -10,7 +11,7 @@ import { logMaskOptions } from 'common/config/secrets';
 export const createLoggerOptions = (
   config: Configuration,
 ): winston.LoggerOptions => ({
-  level: config.LOG_LEVEL,
+  level: toWinstonLevel(config.LOG_LEVEL),
   // Runs before every transport format, so it is the one masking point.
   format: cleanSecrets(logMaskOptions(config)),
   transports: [

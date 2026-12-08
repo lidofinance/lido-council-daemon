@@ -43,7 +43,7 @@ services:
       - '127.0.0.1:${KEYS_API_PORT}:3001'
     environment:
       - PORT=3001
-      - LOG_LEVEL=${KEYS_API_LOG_LEVEL:-info}
+      - LOG_LEVEL=${LOG_LEVEL}
       - LOG_FORMAT=${LOG_FORMAT}
       - CHAIN_ID=${CHAIN_ID}
       - PROVIDERS_URLS=${RPC_URL}

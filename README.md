@@ -129,10 +129,6 @@ KEYS_API_DB_PASSWORD=test
 
 The Keys-API is publicly available, and more information can be found at https://github.com/lidofinance/lido-keys-api.
 
-Keys API has its own log level names (`error`, `warning`, `notice`, `info`,
-`debug`), so the compose file sets its level from `KEYS_API_LOG_LEVEL`
-(default `info`) and not from `LOG_LEVEL`.
-
 ### Example ENV Config File
 
 <details>
@@ -143,7 +139,7 @@ Keys API has its own log level names (`error`, `warning`, `notice`, `info`,
 # App
 PORT=3000
 
-# Log level: debug, info, warn or error
+# Log level: debug, info, notice, warning or error
 LOG_LEVEL=info
 
 # Log format: simple or json
@@ -217,7 +213,7 @@ services:
     container_name: keys_api_service_api
     environment:
       - PORT=3001
-      - LOG_LEVEL=${KEYS_API_LOG_LEVEL:-info}
+      - LOG_LEVEL=${LOG_LEVEL}
       - LOG_FORMAT=${LOG_FORMAT}
       - CHAIN_ID=${CHAIN_ID}
       - PROVIDERS_URLS=${RPC_URL}

@@ -18,7 +18,7 @@ services:
     container_name: keys_api_service_api
     environment:
       - PORT=3001
-      - LOG_LEVEL=${KEYS_API_LOG_LEVEL:-info}
+      - LOG_LEVEL=${LOG_LEVEL}
       - LOG_FORMAT=${LOG_FORMAT}
       - CHAIN_ID=${CHAIN_ID}
       - PROVIDERS_URLS=${RPC_URL}
