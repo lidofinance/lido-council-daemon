@@ -247,7 +247,15 @@ export class InMemoryConfiguration implements Configuration {
   @ValidateIf((conf) => conf.PUBSUB_SERVICE === EVM_CHAIN)
   @IsOptional()
   @Transform(
-    ({ value }) => (value ? ethers.utils.parseUnits(value, 'gwei') : undefined),
+    ({ value }) => {
+      if (!value) return undefined;
+      try {
+        return ethers.utils.parseUnits(value, 'gwei');
+      } catch {
+        // Not a number: the validators below report the variable
+        return NaN;
+      }
+    },
     { toClassOnly: true },
   )
   @IsInstance(BigNumber)

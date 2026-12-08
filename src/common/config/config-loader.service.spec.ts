@@ -749,8 +749,15 @@ describe('ConfigLoaderService base spec', () => {
       expect(config.EVM_CHAIN_DATA_BUS_PRIORITY_FEE_GWEI).toBeUndefined();
     });
 
-    test('rejects a value that is not a number', () => {
-      expect(() => load('abc')).toThrow();
+    test('rejects a value that is not a number', async () => {
+      const [validationErrors] = await extractError(
+        configLoaderService.loadSecrets(load('abc')),
+      );
+
+      toHaveProblemWithRecords(
+        ['EVM_CHAIN_DATA_BUS_PRIORITY_FEE_GWEI'],
+        validationErrors,
+      );
     });
 
     test('rejects a negative value', async () => {
