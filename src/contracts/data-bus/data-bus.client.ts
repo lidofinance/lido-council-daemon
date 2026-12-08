@@ -1,4 +1,4 @@
-import { Contract, providers, Signer, utils } from 'ethers';
+import { BigNumber, Contract, providers, Signer, utils } from 'ethers';
 import { EventDataMap, eventMappers } from './data-bus.serializer';
 import { MessagesDataMap, MessagesNames } from './data-bus.serializer';
 import * as eventsAbi from '../../abi/data-bus.abi.json';
@@ -11,7 +11,11 @@ export class DataBusClient {
   private readonly eventsFragments: utils.EventFragment[] = [];
   private readonly dataBus: Contract;
 
-  constructor(dataBusAddress: string, signer: Signer) {
+  constructor(
+    dataBusAddress: string,
+    signer: Signer,
+    private readonly priorityFee?: BigNumber,
+  ) {
     this.dataBusAddress = dataBusAddress;
     this.eventsInterface = new utils.Interface(eventsAbi);
 
@@ -45,6 +49,7 @@ export class DataBusClient {
       dataBytes,
       {
         nonce,
+        maxPriorityFeePerGas: this.priorityFee,
       },
     );
     // Use waitForTransactionWithFallback instead of tx.wait() to avoid hanging forever

@@ -44,4 +44,5 @@ export interface Configuration {
   EVM_CHAIN_DATA_BUS_PROVIDERS_URLS_FILE: string;
   EVM_CHAIN_DATA_BUS_CHAIN_ID: number;
   EVM_CHAIN_DATA_BUS_WALLET_MIN_BALANCE: ethers.BigNumber;
+  EVM_CHAIN_DATA_BUS_PRIORITY_FEE_GWEI?: ethers.BigNumber;
 }

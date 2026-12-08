@@ -727,4 +727,30 @@ describe('ConfigLoaderService base spec', () => {
       });
     });
   });
+
+  describe('EVM_CHAIN_DATA_BUS_PRIORITY_FEE_GWEI', () => {
+    const load = (value?: string) =>
+      plainToClass(InMemoryConfiguration, {
+        ...DEFAULTS,
+        EVM_CHAIN_DATA_BUS_PRIORITY_FEE_GWEI: value,
+      });
+
+    test('is read in gwei and stored in wei', async () => {
+      const config = await configLoaderService.loadSecrets(load('0.001'));
+
+      const fee = config.EVM_CHAIN_DATA_BUS_PRIORITY_FEE_GWEI;
+      expect(fee).toBeInstanceOf(BigNumber);
+      expect(fee?.toString()).toBe('1000000');
+    });
+
+    test.each([undefined, ''])('is not set for the value %p', async (value) => {
+      const config = await configLoaderService.loadSecrets(load(value));
+
+      expect(config.EVM_CHAIN_DATA_BUS_PRIORITY_FEE_GWEI).toBeUndefined();
+    });
+
+    test('rejects a value that is not a number', () => {
+      expect(() => load('abc')).toThrow();
+    });
+  });
 });

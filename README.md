@@ -39,6 +39,14 @@ EVM_CHAIN_DATA_BUS_CHAIN_ID=<data bus chain id>
 
 The EVM Chain transport sends transactions from the active delegate wallet.
 
+`EVM_CHAIN_DATA_BUS_PRIORITY_FEE_GWEI` sets the priority fee of these
+transactions, in gwei. It is optional. Without it, the wallet pays its default
+priority fee of 1.5 gwei.
+
+```env
+EVM_CHAIN_DATA_BUS_PRIORITY_FEE_GWEI=0.01
+```
+
 ### Wallet Private Key
 
 ```env

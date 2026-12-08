@@ -144,7 +144,11 @@ export class DataBusService {
     const cachedSender = this.dsmMessageSenders.get(wallet.address);
     if (cachedSender) return cachedSender;
 
-    const dataBusClient = new DataBusClient(this.dataBusAddress, wallet);
+    const dataBusClient = new DataBusClient(
+      this.dataBusAddress,
+      wallet,
+      this.config.EVM_CHAIN_DATA_BUS_PRIORITY_FEE_GWEI,
+    );
     const sender = new DSMMessageSender(dataBusClient);
     this.dsmMessageSenders.set(wallet.address, sender);
 

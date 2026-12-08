@@ -230,4 +230,15 @@ export class InMemoryConfiguration implements Configuration {
   @IsInstance(BigNumber)
   EVM_CHAIN_DATA_BUS_WALLET_MIN_BALANCE: BigNumber =
     ethers.utils.parseEther('1');
+
+  // Priority fee of data bus transactions, in gwei. Stored in wei.
+  // When not set, the wallet applies its default priority fee.
+  @ValidateIf((conf) => conf.PUBSUB_SERVICE === EVM_CHAIN)
+  @IsOptional()
+  @Transform(
+    ({ value }) => (value ? ethers.utils.parseUnits(value, 'gwei') : undefined),
+    { toClassOnly: true },
+  )
+  @IsInstance(BigNumber)
+  EVM_CHAIN_DATA_BUS_PRIORITY_FEE_GWEI?: BigNumber;
 }
