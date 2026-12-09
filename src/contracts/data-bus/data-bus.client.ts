@@ -1,8 +1,7 @@
-import { Contract, providers, Signer, utils } from 'ethers';
+import { BigNumber, Contract, providers, Signer, utils } from 'ethers';
 import { EventDataMap, eventMappers } from './data-bus.serializer';
 import { MessagesDataMap, MessagesNames } from './data-bus.serializer';
 import * as eventsAbi from '../../abi/data-bus.abi.json';
-import { TransactionResponse } from '@ethersproject/abstract-provider';
 import { SimpleFallbackJsonRpcBatchProvider } from '@lido-nestjs/execution';
 
 export class DataBusClient {
@@ -12,7 +11,11 @@ export class DataBusClient {
   private readonly eventsFragments: utils.EventFragment[] = [];
   private readonly dataBus: Contract;
 
-  constructor(dataBusAddress: string, signer: Signer) {
+  constructor(
+    dataBusAddress: string,
+    signer: Signer,
+    private readonly priorityFee?: BigNumber,
+  ) {
     this.dataBusAddress = dataBusAddress;
     this.eventsInterface = new utils.Interface(eventsAbi);
 
@@ -41,11 +44,12 @@ export class DataBusClient {
       'latest',
     );
 
-    const tx: TransactionResponse = await this.dataBus.sendMessage(
+    const tx: providers.TransactionResponse = await this.dataBus.sendMessage(
       eventId,
       dataBytes,
       {
         nonce,
+        ...(await this.getFeeOverrides()),
       },
     );
     // Use waitForTransactionWithFallback instead of tx.wait() to avoid hanging forever
@@ -54,10 +58,29 @@ export class DataBusClient {
     return tx;
   }
 
+  /**
+   * Fee fields for the configured priority fee.
+   * The fee cap is built from the same priority fee, so it can never fall
+   * below it: twice the base fee of the latest block plus the priority fee.
+   * Without a configured priority fee, or on a chain with no base fee, the
+   * wallet prices the transaction itself.
+   */
+  private async getFeeOverrides() {
+    if (!this.priorityFee) return {};
+
+    const { baseFeePerGas } = await this.provider.getBlock('latest');
+    if (!baseFeePerGas) return {};
+
+    return {
+      maxPriorityFeePerGas: this.priorityFee,
+      maxFeePerGas: baseFeePerGas.mul(2).add(this.priorityFee),
+    };
+  }
+
   async sendMessage<EventName extends MessagesNames>(
     eventName: EventName,
     data: MessagesDataMap[EventName],
-  ): Promise<TransactionResponse> {
+  ): Promise<providers.TransactionResponse> {
     const event = this.eventsFragments.find((ev) => ev.name === eventName);
     if (!event) {
       throw new Error(`Event with name "${eventName}" not found`);
@@ -68,7 +91,7 @@ export class DataBusClient {
       [data],
     );
 
-    const tx: TransactionResponse = await this.sendTransaction(
+    const tx: providers.TransactionResponse = await this.sendTransaction(
       eventId,
       dataBytes,
     );

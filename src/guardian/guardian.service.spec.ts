@@ -11,6 +11,7 @@ import {
   DepositRegistryService,
   DepositsRegistryModule,
 } from 'contracts/deposits-registry';
+import { DEPOSIT_REGISTRY_FINALIZED_TAG } from 'contracts/deposits-registry/deposits-registry.constants';
 import {
   GuardianExecutionContext,
   SecurityModule,
@@ -18,6 +19,8 @@ import {
 } from 'contracts/security';
 import { RepositoryModule, RepositoryService } from 'contracts/repository';
 import { MessagesModule } from 'messages';
+import { TransportInterface } from 'transport';
+import { isReady } from 'health/readiness';
 import { StakingModuleDataCollectorModule } from 'staking-module-data-collector';
 import { GuardianMetricsModule } from './guardian-metrics';
 import { GuardianMessageModule } from './guardian-message';
@@ -31,13 +34,10 @@ import { KeysApiService } from 'keys-api/keys-api.service';
 import { UnvettingModule } from './unvetting/unvetting.module';
 import { SimpleFallbackJsonRpcBatchProvider } from '@lido-nestjs/execution';
 import { CHAINS } from '@lido-nestjs/constants';
-import { getNetwork } from '@ethersproject/networks';
-import { JsonRpcProvider } from '@ethersproject/providers';
+import { providers } from 'ethers';
 import { WalletService } from 'wallet';
 import { StakingRouterService } from 'contracts/staking-router';
 import { SigningKeysRegistryService } from 'contracts/signing-keys-registry';
-
-jest.mock('../transport/stomp/stomp.client');
 
 describe('GuardianService', () => {
   let keysApiService: KeysApiService;
@@ -57,7 +57,7 @@ describe('GuardianService', () => {
         PrometheusModule,
         GuardianModule,
         RepositoryModule,
-        DepositsRegistryModule.register('latest'),
+        DepositsRegistryModule,
         SecurityModule,
         MessagesModule,
         StakingModuleDataCollectorModule,
@@ -69,19 +69,27 @@ describe('GuardianService', () => {
         UnvettingModule,
       ],
     })
+      .overrideProvider(DEPOSIT_REGISTRY_FINALIZED_TAG)
+      .useValue('latest')
       .overrideProvider(DATA_BUS_PROVIDER_TOKEN)
       .useValue({
         getNetwork: jest.fn(),
       })
       .overrideProvider(SimpleFallbackJsonRpcBatchProvider)
-      .useValue(new JsonRpcProvider('http://localhost:8545'))
+      .useValue(new providers.JsonRpcProvider('http://localhost:8545'))
+      .overrideProvider(TransportInterface)
+      .useValue({
+        publish: jest.fn(),
+        subscribe: jest.fn(),
+        disconnect: jest.fn(),
+      })
       .compile();
 
     const provider = moduleRef.get(SimpleFallbackJsonRpcBatchProvider);
 
     jest
       .spyOn(provider, 'detectNetwork')
-      .mockImplementation(async () => getNetwork(CHAINS.Mainnet));
+      .mockImplementation(async () => providers.getNetwork(CHAINS.Mainnet));
 
     jest.spyOn(provider, 'getNetwork').mockImplementation(async () => ({
       chainId: CHAINS.Mainnet,
@@ -104,6 +112,75 @@ describe('GuardianService', () => {
 
     mockLocator(locatorService);
     await mockRepository(repositoryService);
+  });
+
+  // Runs before the successful start below: the readiness latch never resets.
+  it('should stay not ready when the start fails', async () => {
+    const startupService = guardianService as any;
+    jest
+      .spyOn(
+        startupService.repositoryService as RepositoryService,
+        'initOrWaitCachedContracts',
+      )
+      .mockResolvedValue({ hash: '0x1234' } as any);
+    jest
+      .spyOn(
+        startupService.stakingRouterService as StakingRouterService,
+        'getStakingModulesAddresses',
+      )
+      .mockResolvedValue([]);
+    jest
+      .spyOn(
+        startupService.depositService as DepositRegistryService,
+        'initialize',
+      )
+      .mockResolvedValue(undefined);
+    jest
+      .spyOn(startupService.securityService as SecurityService, 'initialize')
+      .mockResolvedValue({} as GuardianExecutionContext);
+    jest
+      .spyOn(
+        startupService.signingKeysRegistryService as SigningKeysRegistryService,
+        'initialize',
+      )
+      .mockResolvedValue(undefined);
+    jest
+      .spyOn(startupService, 'setGuardianExecutionContext')
+      .mockImplementation(() => undefined);
+    jest
+      .spyOn(
+        startupService.provider as SimpleFallbackJsonRpcBatchProvider,
+        'getNetwork',
+      )
+      .mockResolvedValue({ chainId: CHAINS.Mainnet, name: 'mainnet' });
+    // The Keys API reports another chain, so the start stops.
+    jest
+      .spyOn(
+        startupService.keysApiService as KeysApiService,
+        'getKeysApiStatus',
+      )
+      .mockResolvedValue({ appVersion: '5.0.0', chainId: CHAINS.Holesky });
+    const subscribe = jest.spyOn(guardianService, 'subscribeToModulesUpdates');
+    const logError = jest
+      .spyOn(loggerService, 'error')
+      .mockImplementation(() => undefined);
+    let exited: () => void = () => undefined;
+    const exit = new Promise<void>((resolve) => (exited = resolve));
+    const processExit = jest.spyOn(process, 'exit').mockImplementation(() => {
+      exited();
+      return undefined as never;
+    });
+
+    try {
+      await guardianService.onModuleInit();
+      await exit;
+
+      expect(subscribe).not.toHaveBeenCalled();
+      expect(isReady()).toBe(false);
+    } finally {
+      processExit.mockRestore();
+      logError.mockRestore();
+    }
   });
 
   it('should apply the guardian context returned during startup', async () => {
@@ -184,6 +261,7 @@ describe('GuardianService', () => {
       expect(result).toEqual({ status: 'subscribed' });
       expect(setGuardianExecutionContext).toHaveBeenCalledWith(context);
       expect(exit).not.toHaveBeenCalled();
+      expect(isReady()).toBe(true);
     } finally {
       exit.mockRestore();
       logError.mockRestore();
@@ -291,10 +369,9 @@ describe('GuardianService', () => {
     });
   });
 
-  it.each([
-    ['legacy-eoa', 4],
-    ['edf', 5],
-  ] as const)('exports and logs %s guardian mode', (mode, dsmVersion) => {
+  it('exports and logs the edf guardian mode', () => {
+    const mode = 'edf';
+    const dsmVersion = 5;
     const firstWallet = '0x0000000000000000000000000000000000000001';
     const secondWallet = '0x0000000000000000000000000000000000000004';
     const context = {

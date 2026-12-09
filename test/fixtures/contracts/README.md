@@ -28,3 +28,6 @@ fixture and does not come from either external contracts repository.
 and `lido-locator.bytecode.json` are sufficient to prepare the EDF side of a
 Hoodi fork transition. The existing Locator proxy is reused and upgraded
 through its real `proxy__upgradeTo` entrypoint.
+
+The EDF suite forks the current Hoodi head and checks that the DSM there is
+v5.

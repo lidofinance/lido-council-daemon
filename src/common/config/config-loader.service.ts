@@ -3,6 +3,7 @@ import { readFile } from 'fs/promises';
 
 import { InMemoryConfiguration } from './in-memory-configuration';
 import { validateOrReject } from 'class-validator';
+import { parseUrlList, SECRET_ENVS, URL_LIST_ENVS } from './secrets';
 
 @Injectable()
 export class ConfigLoaderService {
@@ -53,18 +54,11 @@ export class ConfigLoaderService {
   public async loadSecrets(
     config: InMemoryConfiguration,
   ): Promise<InMemoryConfiguration> {
-    config.RABBITMQ_PASSCODE = await this.loadEnvOrFile(
-      config,
-      'RABBITMQ_PASSCODE',
-    );
-    config.WALLET_PRIVATE_KEY = await this.loadEnvOrFile(
-      config,
-      'WALLET_PRIVATE_KEY',
-    );
-    config.WALLET_PRIVATE_KEY_2 = await this.loadEnvOrFile(
-      config,
-      'WALLET_PRIVATE_KEY_2',
-    );
+    for (const name of SECRET_ENVS) {
+      const value = await this.loadEnvOrFile(config, name);
+      const isListFile = URL_LIST_ENVS.includes(name) && config[`${name}_FILE`];
+      config[name as string] = isListFile ? parseUrlList(value) : value;
+    }
 
     await validateOrReject(config, {
       validationError: { target: false, value: false },

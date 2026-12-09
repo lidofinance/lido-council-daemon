@@ -12,10 +12,8 @@ import { mockLocator } from 'contracts/repository/locator/locator.mock';
 import { mockRepository } from 'contracts/repository/repository.mock';
 import { SimpleFallbackJsonRpcBatchProvider } from '@lido-nestjs/execution';
 import { CHAINS } from '@lido-nestjs/constants';
-import { getNetwork } from '@ethersproject/networks';
-import { JsonRpcProvider } from '@ethersproject/providers';
-
-jest.mock('../transport/stomp/stomp.client');
+import { providers } from 'ethers';
+import { TransportInterface } from 'transport';
 
 const mockMeta = {
   blockNumber: 100,
@@ -48,13 +46,19 @@ describe('StakingModuleDataCollectorService', () => {
       ],
     })
       .overrideProvider(SimpleFallbackJsonRpcBatchProvider)
-      .useValue(new JsonRpcProvider('http://localhost:8545'))
+      .useValue(new providers.JsonRpcProvider('http://localhost:8545'))
+      .overrideProvider(TransportInterface)
+      .useValue({
+        publish: jest.fn(),
+        subscribe: jest.fn(),
+        disconnect: jest.fn(),
+      })
       .compile();
 
     const provider = moduleRef.get(SimpleFallbackJsonRpcBatchProvider);
     jest
       .spyOn(provider, 'detectNetwork')
-      .mockImplementation(async () => getNetwork(CHAINS.Mainnet));
+      .mockImplementation(async () => providers.getNetwork(CHAINS.Mainnet));
     jest.spyOn(provider, 'getNetwork').mockImplementation(async () => ({
       chainId: CHAINS.Mainnet,
       name: 'mainnet',
