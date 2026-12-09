@@ -1,13 +1,14 @@
 import { DynamicModule, Global, Module } from '@nestjs/common';
 import { FallbackProviderModule } from '@lido-nestjs/execution';
 import { Configuration } from '../common/config';
-import { Histogram } from 'prom-client';
+import { Histogram } from '@prometheus-io/client';
 import { getToken } from '@willsoto/nestjs-prometheus';
 import { METRIC_RPC_REQUEST_DURATION } from 'common/prometheus';
 import {
   MAIN_PROVIDER_REQUEST_TIMEOUT,
   PROVIDER_RESET_INTERVAL,
 } from './provider.constants';
+import { withUserAgent } from './user-agent';
 
 @Global()
 @Module({})
@@ -22,7 +23,7 @@ export class MainProviderModule {
             config: Configuration,
             requestMetric: Histogram<string>,
           ) => ({
-            urls: config.PROVIDERS_URLS ?? [config.RPC_URL],
+            urls: withUserAgent(config.PROVIDERS_URLS ?? [config.RPC_URL]),
             network: config.CHAIN_ID,
             instanceLabel: 'EL1',
             maxRetries: 1,

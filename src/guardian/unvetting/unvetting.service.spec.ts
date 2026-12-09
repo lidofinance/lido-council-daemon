@@ -9,8 +9,6 @@ import { PrometheusModule } from 'common/prometheus';
 import { MockProviderModule } from 'provider';
 import { WINSTON_MODULE_NEST_PROVIDER } from 'nest-winston';
 
-jest.mock('../../transport/stomp/stomp.client');
-
 describe('UnvettingService', () => {
   let service: UnvettingService;
   let securityService: SecurityService;
@@ -27,11 +25,11 @@ describe('UnvettingService', () => {
   };
   const guardianContext = {
     dsmAddress: '0x0000000000000000000000000000000000000001',
-    dsmVersion: 4,
+    dsmVersion: 5,
     delegateAddress: '0x0000000000000000000000000000000000000001',
-    guardianAddress: '0x0000000000000000000000000000000000000001',
+    guardianAddress: '0x0000000000000000000000000000000000000002',
     guardianIndex: 1,
-    mode: 'legacy-eoa',
+    mode: 'edf',
   };
 
   beforeEach(async () => {
@@ -136,7 +134,7 @@ describe('UnvettingService', () => {
         blockHash: '0x1',
       });
       expect(unvetSigningKeysMock).toHaveBeenCalledTimes(1);
-      expect(unvetSigningKeysMock).toBeCalledWith(
+      expect(unvetSigningKeysMock).toHaveBeenCalledWith(
         1,
         1,
         '0x1',
@@ -149,7 +147,7 @@ describe('UnvettingService', () => {
 
       expect(sendUnvetMessageMock).toHaveBeenCalledTimes(1);
 
-      expect(sendUnvetMessageMock).toBeCalledWith({
+      expect(sendUnvetMessageMock).toHaveBeenCalledWith({
         nonce: 1,
         blockNumber: 1,
         blockHash: '0x1',
@@ -204,7 +202,7 @@ describe('UnvettingService', () => {
         blockHash: '0x1',
       });
       expect(unvetSigningKeysMock).toHaveBeenCalledTimes(1);
-      expect(unvetSigningKeysMock).toBeCalledWith(
+      expect(unvetSigningKeysMock).toHaveBeenCalledWith(
         1,
         1,
         '0x1',
@@ -216,7 +214,7 @@ describe('UnvettingService', () => {
       );
 
       expect(sendUnvetMessageMock).toHaveBeenCalledTimes(1);
-      expect(sendUnvetMessageMock).toBeCalledWith({
+      expect(sendUnvetMessageMock).toHaveBeenCalledWith({
         nonce: 1,
         blockNumber: 1,
         blockHash: '0x1',
