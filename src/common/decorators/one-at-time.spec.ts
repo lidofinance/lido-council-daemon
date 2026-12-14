@@ -76,3 +76,86 @@ it('StakingModuleId', async () => {
   );
   expect(testOneAtTime.oneAtTimeCallId.get(1)).toEqual(2);
 });
+
+class TestAbortSignal {
+  public logger = { error: jest.fn(), debug: jest.fn() };
+  public signals: Array<AbortSignal | undefined> = [];
+  public argsCount: number[] = [];
+  public finished = 0;
+  public stopped: unknown[] = [];
+  public gates: Array<() => void> = [];
+
+  sleep(ms: number) {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+  }
+
+  @OneAtTime({ timeout: 50, passAbortSignal: true })
+  async withSignal(_value: number, signal?: AbortSignal) {
+    this.signals.push(signal);
+    await new Promise<void>((resolve) => this.gates.push(resolve));
+
+    try {
+      signal?.throwIfAborted();
+    } catch (error) {
+      this.stopped.push(error);
+      throw error;
+    }
+
+    this.finished++;
+  }
+
+  @OneAtTime(50)
+  async withoutSignal(...args: unknown[]) {
+    this.argsCount.push(args.length);
+  }
+}
+
+describe('OneAtTime with passAbortSignal', () => {
+  it('passes a signal that stays active while the call is in time', async () => {
+    const test = new TestAbortSignal();
+
+    const call = test.withSignal(1);
+    test.gates[0]();
+    await call;
+
+    expect(test.signals[0]).toBeInstanceOf(AbortSignal);
+    expect(test.signals[0]?.aborted).toBe(false);
+    expect(test.finished).toBe(1);
+    expect(test.logger.error).not.toHaveBeenCalled();
+  });
+
+  it('aborts the signal on the timeout, and the call that checks it stops', async () => {
+    const test = new TestAbortSignal();
+
+    // the wrapper ends on the timeout, the method is still waiting
+    await test.withSignal(1);
+    expect(test.logger.error).toHaveBeenCalledTimes(1);
+    expect(test.signals[0]?.aborted).toBe(true);
+    expect(String(test.signals[0]?.reason)).toContain(
+      'Timeout: withSignal took longer than 50ms',
+    );
+
+    // the next call starts and gets its own active signal
+    const next = test.withSignal(2);
+    expect(test.signals.length).toBe(2);
+    expect(test.signals[1]?.aborted).toBe(false);
+
+    // the first call wakes up, sees the abort and stops
+    test.gates[0]();
+    await test.sleep(0);
+    expect(test.stopped.length).toBe(1);
+    expect(test.finished).toBe(0);
+
+    test.gates[1]();
+    await next;
+    expect(test.finished).toBe(1);
+  });
+
+  it('does not pass a signal without the option', async () => {
+    const test = new TestAbortSignal();
+
+    await test.withoutSignal(1, 2);
+
+    expect(test.argsCount).toEqual([2]);
+  });
+});

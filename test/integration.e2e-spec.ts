@@ -178,7 +178,10 @@ describe('Integration Tests', () => {
       ],
       ['clear deposits cache', () => levelDBService?.deleteCache()],
       ['close deposits database', () => levelDBService?.close()],
-      ['clear signing keys cache', () => signKeyLevelDBService?.deleteCache()],
+      [
+        'clear signing keys cache',
+        () => signKeyLevelDBService?.deleteCache(new AbortController().signal),
+      ],
       ['close signing keys database', () => signKeyLevelDBService?.close()],
       ['close test module', () => moduleRef?.close()],
       ['stop Hardhat', () => hardhatServer?.stop()],

@@ -312,16 +312,23 @@ export class GuardianService implements OnModuleInit {
   /**
    * This method check keys and if they are correct send deposit message in queue, another way send unvet transaction
    */
-  @OneAtTime()
+  @OneAtTime({ passAbortSignal: true })
   private async handleKeys(
     stakingModulesData: StakingModuleData[],
     blockData: BlockData,
     lidoKeys: DeepReadonly<RegistryKey[]>,
+    // passed by OneAtTime and aborted on its timeout: after that the next run can start,
+    // so this run must not write to the cache or act on its data
+    abortSignal?: AbortSignal,
   ) {
+    const signal = abortSignal as AbortSignal;
+
     // check lido keys
-    await this.checkKeys(stakingModulesData, blockData, lidoKeys);
+    await this.checkKeys(stakingModulesData, blockData, lidoKeys, signal);
+    signal.throwIfAborted();
     // unvet keys if need
     await this.handleUnvetting(stakingModulesData, blockData);
+    signal.throwIfAborted();
     await this.handleDeposit(stakingModulesData, blockData);
 
     const { blockHash, blockNumber } = blockData;
@@ -349,6 +356,7 @@ export class GuardianService implements OnModuleInit {
     stakingModulesData: StakingModuleData[],
     blockData: BlockData,
     lidoKeys: DeepReadonly<RegistryKey[]>,
+    signal: AbortSignal,
   ) {
     const stakingRouterModuleAddresses = stakingModulesData.map(
       (stakingModule) => stakingModule.stakingModuleAddress,
@@ -356,6 +364,7 @@ export class GuardianService implements OnModuleInit {
     // update cache if needs
     await this.signingKeysRegistryService.handleNewBlock(
       stakingRouterModuleAddresses,
+      signal,
     );
 
     // check keys on duplicates, attempts of front-run and check signatures

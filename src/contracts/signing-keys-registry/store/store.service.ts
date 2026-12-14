@@ -226,13 +226,20 @@ export class SigningKeysStoreService {
    *
    * @param {SigningKeyEvent[]} events - An array of signing key events to be inserted into the database.
    * @param {SigningKeyEventsCacheHeaders} header - The header information to be stored along with the events.
+   * @param {AbortSignal} signal - The signal of the caller's run. The write is rejected when the signal is aborted.
    * @returns {Promise<void>} A promise that resolves when all operations have been successfully committed to the database.
    * @public
    */
-  public async insertEventsCacheBatch(records: {
-    data: SigningKeyEvent[];
-    headers: SigningKeyEventsCacheHeaders;
-  }) {
+  public async insertEventsCacheBatch(
+    records: {
+      data: SigningKeyEvent[];
+      headers: SigningKeyEventsCacheHeaders;
+    },
+    signal: AbortSignal,
+  ) {
+    // a run that was aborted must not write: the next run may already write to the cache
+    signal.throwIfAborted();
+
     if (!this.validateHeader(records.headers)) {
       throw new Error(
         'Invalid headers: Headers must contain exactly all SigningKeyEventsCacheHeaders keys.',
@@ -280,7 +287,10 @@ export class SigningKeysStoreService {
    * @returns {Promise<void>}
    * @public
    */
-  public async deleteCache(): Promise<void> {
+  public async deleteCache(signal: AbortSignal): Promise<void> {
+    // a run that was aborted must not write: the next run may already write to the cache
+    signal.throwIfAborted();
+
     await this.db.clear();
 
     // Reset cache metrics
