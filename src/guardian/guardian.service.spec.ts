@@ -473,11 +473,33 @@ describe('GuardianService', () => {
     expect(getOperatorsAndModulesMock).toHaveBeenCalledTimes(1);
   });
 
+  /**
+   * Captures the timeout timer that OneAtTime sets for a handleKeys run.
+   * A test fires it by hand; every other timer stays real.
+   */
+  const captureTimeouts = (timeoutMs: number) => {
+    const fire: Array<() => void> = [];
+    const realSetTimeout = global.setTimeout;
+    const spy = jest.spyOn(global, 'setTimeout').mockImplementation(((
+      callback: (...args: unknown[]) => void,
+      ms?: number,
+      ...args: unknown[]
+    ) => {
+      if (ms !== timeoutMs) return realSetTimeout(callback, ms, ...args);
+
+      fire.push(() => callback(...args));
+      return realSetTimeout(() => undefined, 0);
+    }) as typeof setTimeout);
+
+    return { fire, restore: () => spy.mockRestore() };
+  };
+
   describe('handleKeys and the OneAtTime timeout', () => {
     const HANDLE_KEYS_TIMEOUT_MS = 600_000;
     const blockData = { blockHash: '0x01', blockNumber: 1 };
 
     let service: any;
+    let timeouts: ReturnType<typeof captureTimeouts>;
     let updateCache: jest.SpyInstance;
     let handleUnvetting: jest.SpyInstance;
     let handleDeposit: jest.SpyInstance;
@@ -489,12 +511,12 @@ describe('GuardianService', () => {
       const promise = new Promise<void>((resolve) => (release = resolve));
       return { promise, release };
     };
-    const flush = () => jest.advanceTimersByTimeAsync(0);
+    const flush = () => new Promise((resolve) => setImmediate(resolve));
     const signalOfRun = (run: number): AbortSignal =>
       updateCache.mock.calls[run][1];
 
     beforeEach(() => {
-      jest.useFakeTimers();
+      timeouts = captureTimeouts(HANDLE_KEYS_TIMEOUT_MS);
 
       service = guardianService as any;
       logError = jest
@@ -522,7 +544,7 @@ describe('GuardianService', () => {
     });
 
     afterEach(() => {
-      jest.useRealTimers();
+      timeouts.restore();
     });
 
     it('should pass an active signal to the cache update and finish in time', async () => {
@@ -542,7 +564,7 @@ describe('GuardianService', () => {
       updateCache.mockImplementationOnce(() => cacheUpdate.promise);
 
       const run = service.handleKeys([], blockData, []);
-      await jest.advanceTimersByTimeAsync(HANDLE_KEYS_TIMEOUT_MS);
+      timeouts.fire[0]();
       await run;
 
       expect(String(logError.mock.calls[0][0])).toContain(
@@ -563,8 +585,12 @@ describe('GuardianService', () => {
       const unvetting = hold();
       handleUnvetting.mockImplementationOnce(() => unvetting.promise);
 
+      // the run reaches unvetting and waits there
       const run = service.handleKeys([], blockData, []);
-      await jest.advanceTimersByTimeAsync(HANDLE_KEYS_TIMEOUT_MS);
+      await flush();
+      expect(handleUnvetting).toHaveBeenCalledTimes(1);
+
+      timeouts.fire[0]();
       await run;
       expect(signalOfRun(0).aborted).toBe(true);
 
@@ -582,7 +608,7 @@ describe('GuardianService', () => {
 
       // the first run passes its timeout inside the cache update
       const firstRun = service.handleKeys([], blockData, []);
-      await jest.advanceTimersByTimeAsync(HANDLE_KEYS_TIMEOUT_MS);
+      timeouts.fire[0]();
       await firstRun;
 
       // the next run is admitted and finishes
@@ -632,6 +658,7 @@ describe('GuardianService', () => {
 
     let service: any;
     let store: any;
+    let timeouts: ReturnType<typeof captureTimeouts>;
 
     beforeEach(async () => {
       service = guardianService as any;
@@ -640,14 +667,12 @@ describe('GuardianService', () => {
       store.cacheLayerDir = 'guardian-service-spec';
       await store.initialize();
 
-      // only the timeout of OneAtTime is faked, the cache works with real I/O
-      jest.useFakeTimers({
-        doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'],
-      });
+      // only the timeout of OneAtTime is captured, the cache works with real I/O
+      timeouts = captureTimeouts(HANDLE_KEYS_TIMEOUT_MS);
     });
 
     afterEach(async () => {
-      jest.useRealTimers();
+      timeouts.restore();
 
       try {
         await store.deleteCache(signal);
@@ -730,7 +755,7 @@ describe('GuardianService', () => {
       expect((await store.getHeader()).headers.endBlock).toEqual(20_000);
 
       // the timeout of the first run comes while its request hangs
-      await jest.advanceTimersByTimeAsync(HANDLE_KEYS_TIMEOUT_MS);
+      timeouts.fire[0]();
       await firstRun;
       expect(String(logError.mock.calls[0][0])).toContain(
         `Timeout: handleKeys took longer than ${HANDLE_KEYS_TIMEOUT_MS}ms`,
