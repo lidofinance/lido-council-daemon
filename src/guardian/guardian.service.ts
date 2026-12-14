@@ -29,6 +29,7 @@ import { KeysApiService } from 'keys-api/keys-api.service';
 import {
   MIN_KAPI_VERSION,
   GUARDIAN_PING_BLOCKS_PERIOD,
+  GUARDIAN_HANDLE_KEYS_TIMEOUT_MS,
 } from './guardian.constants';
 import { UnvettingService } from './unvetting/unvetting.service';
 import { RegistryKey } from 'keys-api/interfaces/RegistryKey';
@@ -312,13 +313,13 @@ export class GuardianService implements OnModuleInit {
   /**
    * This method check keys and if they are correct send deposit message in queue, another way send unvet transaction
    */
-  @OneAtTime({ passAbortSignal: true })
+  @OneAtTime(GUARDIAN_HANDLE_KEYS_TIMEOUT_MS, { abortSignalIndex: 3 })
   private async handleKeys(
     stakingModulesData: StakingModuleData[],
     blockData: BlockData,
     lidoKeys: DeepReadonly<RegistryKey[]>,
-    // passed by OneAtTime and aborted on its timeout: after that the next run can start,
-    // so this run must not write to the cache or act on its data
+    // argument 3: passed by OneAtTime and aborted on its timeout. After that the next run can start,
+    // so this run must not write to the cache, act on its data or save its block as processed
     abortSignal?: AbortSignal,
   ) {
     const signal = abortSignal as AbortSignal;
@@ -330,6 +331,8 @@ export class GuardianService implements OnModuleInit {
     await this.handleUnvetting(stakingModulesData, blockData);
     signal.throwIfAborted();
     await this.handleDeposit(stakingModulesData, blockData);
+    // a newer run may already have saved its block: this run must not move the state back
+    signal.throwIfAborted();
 
     const { blockHash, blockNumber } = blockData;
 

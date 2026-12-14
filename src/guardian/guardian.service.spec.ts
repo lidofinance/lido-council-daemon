@@ -602,6 +602,33 @@ describe('GuardianService', () => {
       expect(setLastProcessedStateMeta).not.toHaveBeenCalled();
     });
 
+    it('should not move the processed block back when the timeout comes during deposits', async () => {
+      const deposit = hold();
+      handleDeposit.mockImplementationOnce(() => deposit.promise);
+
+      // the first run reaches deposits and waits there
+      const firstRun = service.handleKeys([], blockData, []);
+      await flush();
+      expect(handleDeposit).toHaveBeenCalledTimes(1);
+
+      timeouts.fire[0]();
+      await firstRun;
+      expect(signalOfRun(0).aborted).toBe(true);
+
+      // the next run finishes with a newer block
+      await service.handleKeys([], { blockHash: '0x02', blockNumber: 2 }, []);
+
+      // the first run wakes up later and saves nothing
+      deposit.release();
+      await flush();
+
+      expect(setLastProcessedStateMeta).toHaveBeenCalledTimes(1);
+      expect(setLastProcessedStateMeta).toHaveBeenCalledWith({
+        blockHash: '0x02',
+        blockNumber: 2,
+      });
+    });
+
     it('should start the next run with its own signal after the timeout', async () => {
       const cacheUpdate = hold();
       updateCache.mockImplementationOnce(() => cacheUpdate.promise);

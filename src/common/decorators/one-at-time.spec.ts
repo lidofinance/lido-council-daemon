@@ -89,7 +89,15 @@ class TestAbortSignal {
     return new Promise((resolve) => setTimeout(resolve, ms));
   }
 
-  @OneAtTime({ timeout: 50, passAbortSignal: true })
+  public defaults: Array<[number, AbortSignal | undefined]> = [];
+
+  // a parameter with a default value stands before the signal
+  @OneAtTime(50, { abortSignalIndex: 1 })
+  async withDefault(value = 7, signal?: AbortSignal) {
+    this.defaults.push([value, signal]);
+  }
+
+  @OneAtTime(50, { abortSignalIndex: 1 })
   async withSignal(_value: number, signal?: AbortSignal) {
     this.signals.push(signal);
     await new Promise<void>((resolve) => this.gates.push(resolve));
@@ -110,7 +118,19 @@ class TestAbortSignal {
   }
 }
 
-describe('OneAtTime with passAbortSignal', () => {
+describe('OneAtTime with abortSignalIndex', () => {
+  it('puts the signal at its index and keeps the other arguments', async () => {
+    const test = new TestAbortSignal();
+
+    await test.withDefault();
+    await test.withDefault(3);
+
+    expect(test.defaults.map(([value]) => value)).toEqual([7, 3]);
+    expect(test.defaults[0][1]).toBeInstanceOf(AbortSignal);
+    expect(test.defaults[1][1]).toBeInstanceOf(AbortSignal);
+    expect(test.defaults[1][1]).not.toBe(test.defaults[0][1]);
+  });
+
   it('passes a signal that stays active while the call is in time', async () => {
     const test = new TestAbortSignal();
 

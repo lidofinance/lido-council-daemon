@@ -37,20 +37,17 @@ export function OneAtTimeCallId(
  * That is why a timeout is set. If the execution of the promise is stuck, a timeout will occur. The default timeout is 10 minutes.
  *
  * The timeout does not stop the function: the next execution can start while the previous one is still running.
- * With `passAbortSignal: true` the decorator passes an AbortSignal as the last declared parameter of the function
+ * With `abortSignalIndex` the decorator passes an AbortSignal to the function as the argument with this index
  * and aborts it on the timeout. The function must check the signal and stop.
  */
 export interface OneAtTimeOptions {
-  timeout?: number;
-  passAbortSignal?: boolean;
+  abortSignalIndex?: number;
 }
 
 export function OneAtTime<T extends (...args: any[]) => Promise<any>>(
-  options: number | OneAtTimeOptions = {},
+  timeout = 600000,
+  { abortSignalIndex }: OneAtTimeOptions = {},
 ) {
-  const { timeout = 600000, passAbortSignal = false } =
-    typeof options === 'number' ? { timeout: options } : options;
-
   return function (
     target: any,
     propertyName: string,
@@ -84,12 +81,11 @@ export function OneAtTime<T extends (...args: any[]) => Promise<any>>(
 
       let handler: NodeJS.Timeout | undefined;
 
-      const abortController =
-        passAbortSignal && method ? new AbortController() : undefined;
-      const methodArgs = [...args];
+      let abortController: AbortController | undefined;
 
-      if (abortController && method) {
-        methodArgs[Math.max(method.length - 1, 0)] = abortController.signal;
+      if (abortSignalIndex !== undefined) {
+        abortController = new AbortController();
+        args[abortSignalIndex] = abortController.signal;
       }
 
       try {
@@ -104,10 +100,7 @@ export function OneAtTime<T extends (...args: any[]) => Promise<any>>(
           }, timeout);
         });
 
-        return await Promise.race([
-          method?.apply(this, methodArgs),
-          execTimeout,
-        ]);
+        return await Promise.race([method?.apply(this, args), execTimeout]);
       } catch (error) {
         this.logger.error(error);
       } finally {
