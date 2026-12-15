@@ -247,7 +247,7 @@ describe('Front-run e2e tests', () => {
       await truncateTables();
 
       await levelDBService?.deleteCache();
-      await signKeyLevelDBService?.deleteCache();
+      await signKeyLevelDBService?.deleteCache(new AbortController().signal);
       await levelDBService?.close();
       await signKeyLevelDBService?.close();
     });
@@ -399,7 +399,7 @@ describe('Front-run e2e tests', () => {
       await truncateTables();
 
       await levelDBService?.deleteCache();
-      await signKeyLevelDBService?.deleteCache();
+      await signKeyLevelDBService?.deleteCache(new AbortController().signal);
       await levelDBService?.close();
       await signKeyLevelDBService?.close();
     });
@@ -511,7 +511,7 @@ describe('Front-run e2e tests', () => {
       await truncateTables();
 
       await levelDBService?.deleteCache();
-      await signKeyLevelDBService?.deleteCache();
+      await signKeyLevelDBService?.deleteCache(new AbortController().signal);
       await levelDBService?.close();
       await signKeyLevelDBService?.close();
     });
@@ -639,7 +639,7 @@ describe('Front-run e2e tests', () => {
       await truncateTables();
 
       await levelDBService?.deleteCache();
-      await signKeyLevelDBService?.deleteCache();
+      await signKeyLevelDBService?.deleteCache(new AbortController().signal);
       await levelDBService?.close();
       await signKeyLevelDBService?.close();
     });
@@ -817,7 +817,7 @@ describe('Front-run e2e tests', () => {
       await truncateTables();
 
       await levelDBService?.deleteCache();
-      await signKeyLevelDBService?.deleteCache();
+      await signKeyLevelDBService?.deleteCache(new AbortController().signal);
       await levelDBService?.close();
       await signKeyLevelDBService?.close();
     });
@@ -987,7 +987,7 @@ describe('Front-run e2e tests', () => {
       await truncateTables();
 
       await levelDBService?.deleteCache();
-      await signKeyLevelDBService?.deleteCache();
+      await signKeyLevelDBService?.deleteCache(new AbortController().signal);
       await levelDBService?.close();
       await signKeyLevelDBService?.close();
     });

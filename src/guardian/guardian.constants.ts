@@ -3,3 +3,4 @@ export const GUARDIAN_DEPOSIT_JOB_NAME = 'guardian-deposit-job';
 export const GUARDIAN_DEPOSIT_JOB_DURATION_MS = 5000;
 export const MIN_KAPI_VERSION = '5.0.0';
 export const GUARDIAN_PING_BLOCKS_PERIOD = 300;
+export const GUARDIAN_HANDLE_KEYS_TIMEOUT_MS = 600_000;

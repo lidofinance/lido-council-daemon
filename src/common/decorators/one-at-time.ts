@@ -35,9 +35,18 @@ export function OneAtTimeCallId(
  * either globally or per OneAtTime call ID.
  * A stuck function with the OneAtTime decorator will prevent the next executions of this function.
  * That is why a timeout is set. If the execution of the promise is stuck, a timeout will occur. The default timeout is 10 minutes.
+ *
+ * The timeout does not stop the function: the next execution can start while the previous one is still running.
+ * With `abortSignalIndex` the decorator passes an AbortSignal to the function as the argument with this index
+ * and aborts it on the timeout. The function must check the signal and stop.
  */
+export interface OneAtTimeOptions {
+  abortSignalIndex?: number;
+}
+
 export function OneAtTime<T extends (...args: any[]) => Promise<any>>(
   timeout = 600000,
+  { abortSignalIndex }: OneAtTimeOptions = {},
 ) {
   return function (
     target: any,
@@ -72,14 +81,22 @@ export function OneAtTime<T extends (...args: any[]) => Promise<any>>(
 
       let handler: NodeJS.Timeout | undefined;
 
+      let abortController: AbortController | undefined;
+
+      if (abortSignalIndex !== undefined) {
+        abortController = new AbortController();
+        args[abortSignalIndex] = abortController.signal;
+      }
+
       try {
         const execTimeout = new Promise((_, reject) => {
           handler = setTimeout(() => {
-            reject(
-              new Error(
-                `Timeout: ${propertyName} took longer than ${timeout}ms`,
-              ),
+            const error = new Error(
+              `Timeout: ${propertyName} took longer than ${timeout}ms`,
             );
+            // the function is still running: tell it to stop before the next execution starts
+            abortController?.abort(error);
+            reject(error);
           }, timeout);
         });
 

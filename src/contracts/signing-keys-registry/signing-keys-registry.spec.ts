@@ -19,6 +19,7 @@ import { WINSTON_MODULE_NEST_PROVIDER } from 'nest-winston';
 import { SigningKeysRegistryFetcherService } from './fetcher';
 
 describe('SigningKeysRegistryService', () => {
+  const { signal } = new AbortController();
   let dbService: SigningKeysStoreService;
   let repositoryService: RepositoryService;
   let locatorService: LocatorService;
@@ -63,13 +64,13 @@ describe('SigningKeysRegistryService', () => {
 
   afterEach(async () => {
     try {
-      await dbService.deleteCache();
+      await dbService.deleteCache(signal);
       await dbService.close();
     } catch (error) {}
   });
 
   it('should clear cache and update if new module was added', async () => {
-    await dbService.insertEventsCacheBatch(cacheMock);
+    await dbService.insertEventsCacheBatch(cacheMock, signal);
     const result = await dbService.getEventsCache();
     const expected = cacheMock;
 
@@ -105,10 +106,10 @@ describe('SigningKeysRegistryService', () => {
 
     const deleteCache = jest.spyOn(dbService, 'deleteCache');
 
-    await signingKeysRegistryService.handleNewBlock([
-      ...cacheMock.headers.stakingModulesAddresses,
-      newEvent.moduleAddress,
-    ]);
+    await signingKeysRegistryService.handleNewBlock(
+      [...cacheMock.headers.stakingModulesAddresses, newEvent.moduleAddress],
+      signal,
+    );
 
     expect(deleteCache).toHaveBeenCalledTimes(1);
 
@@ -123,6 +124,74 @@ describe('SigningKeysRegistryService', () => {
     expect(newResult.data.length).toEqual([...cacheMock.data, newEvent].length);
     expect(newResult.data).toEqual(
       expect.arrayContaining([...cacheMock.data, newEvent]),
+    );
+  });
+
+  it('should reject the write of an update that was aborted during an events request', async () => {
+    const modules = cacheMock.headers.stakingModulesAddresses;
+    await dbService.insertEventsCacheBatch(cacheMock, signal);
+
+    const firstFinalizedBlock = cacheMock.headers.endBlock + 100;
+    const secondFinalizedBlock = cacheMock.headers.endBlock + 200;
+
+    jest
+      .spyOn(signingKeysRegistryService, 'getDeploymentBlockByNetwork')
+      .mockResolvedValue(cacheMock.headers.startBlock);
+    jest
+      .spyOn(provider, 'getBlock')
+      .mockResolvedValueOnce({ number: firstFinalizedBlock } as providers.Block)
+      .mockResolvedValueOnce({
+        number: secondFinalizedBlock,
+      } as providers.Block);
+
+    let requestStarted!: () => void;
+    const firstRequestStarted = new Promise<void>(
+      (resolve) => (requestStarted = resolve),
+    );
+    let finishFirstRequest!: () => void;
+    const firstRequest = new Promise<void>(
+      (resolve) => (finishFirstRequest = resolve),
+    );
+
+    // the request of the first update cannot be cancelled, it ends later
+    jest
+      .spyOn(signingKeysFetch, 'fetchEventsFallOver')
+      .mockImplementationOnce(async (startBlock, endBlock) => {
+        requestStarted();
+        await firstRequest;
+        return { events: [], startBlock, endBlock };
+      })
+      .mockImplementation(async (startBlock, endBlock) => {
+        return { events: [], startBlock, endBlock };
+      });
+
+    const controller = new AbortController();
+    const firstUpdate = signingKeysRegistryService
+      .handleNewBlock(modules, controller.signal)
+      .then(
+        () => 'resolved',
+        (error: Error) => error.message,
+      );
+    await firstRequestStarted;
+
+    // the first run is aborted by its timeout, then the next run updates the cache
+    controller.abort(new Error('Timeout: the first run took too long'));
+    await signingKeysRegistryService.handleNewBlock(modules, signal);
+    expect((await dbService.getHeader()).headers.endBlock).toEqual(
+      secondFinalizedBlock,
+    );
+
+    const write = jest.spyOn(dbService, 'insertEventsCacheBatch');
+    finishFirstRequest();
+
+    // the store rejects the write of the aborted update
+    expect(await firstUpdate).toEqual('Timeout: the first run took too long');
+    expect(write).toHaveBeenCalledTimes(1);
+    await expect(write.mock.results[0].value).rejects.toThrow(
+      'Timeout: the first run took too long',
+    );
+    expect((await dbService.getHeader()).headers.endBlock).toEqual(
+      secondFinalizedBlock,
     );
   });
 

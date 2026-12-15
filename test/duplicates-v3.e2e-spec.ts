@@ -201,6 +201,7 @@ describe('Duplicates e2e tests', () => {
 
     await signingKeysRegistryService.handleNewBlock(
       stakingRouterModuleAddresses,
+      new AbortController().signal,
     );
 
     const moduleWCMap = await (
@@ -335,7 +336,7 @@ describe('Duplicates e2e tests', () => {
       await truncateTables();
 
       await levelDBService?.deleteCache();
-      await signKeyLevelDBService?.deleteCache();
+      await signKeyLevelDBService?.deleteCache(new AbortController().signal);
       await levelDBService?.close();
       await signKeyLevelDBService?.close();
     });
@@ -537,7 +538,7 @@ describe('Duplicates e2e tests', () => {
       await truncateTables();
 
       await levelDBService?.deleteCache();
-      await signKeyLevelDBService?.deleteCache();
+      await signKeyLevelDBService?.deleteCache(new AbortController().signal);
       await levelDBService?.close();
       await signKeyLevelDBService?.close();
     });
@@ -702,7 +703,7 @@ describe('Duplicates e2e tests', () => {
       await truncateTables();
 
       await levelDBService?.deleteCache();
-      await signKeyLevelDBService?.deleteCache();
+      await signKeyLevelDBService?.deleteCache(new AbortController().signal);
       await levelDBService?.close();
       await signKeyLevelDBService?.close();
     });
@@ -861,7 +862,7 @@ describe('Duplicates e2e tests', () => {
       await truncateTables();
 
       await levelDBService?.deleteCache();
-      await signKeyLevelDBService?.deleteCache();
+      await signKeyLevelDBService?.deleteCache(new AbortController().signal);
       await levelDBService?.close();
       await signKeyLevelDBService?.close();
     });
@@ -1073,7 +1074,7 @@ describe('Duplicates e2e tests', () => {
       await testSetupProvider.send('evm_revert', [snapshotId]);
       await truncateTables();
       await levelDBService?.deleteCache();
-      await signKeyLevelDBService?.deleteCache();
+      await signKeyLevelDBService?.deleteCache(new AbortController().signal);
       await levelDBService?.close();
       await signKeyLevelDBService?.close();
     });

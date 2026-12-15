@@ -472,4 +472,351 @@ describe('GuardianService', () => {
     expect(isNeedToProcessNewStatMock).toHaveBeenCalledTimes(1);
     expect(getOperatorsAndModulesMock).toHaveBeenCalledTimes(1);
   });
+
+  /**
+   * Captures the timeout timer that OneAtTime sets for a handleKeys run.
+   * A test fires it by hand; every other timer stays real.
+   */
+  const captureTimeouts = (timeoutMs: number) => {
+    const fire: Array<() => void> = [];
+    const realSetTimeout = global.setTimeout;
+    const spy = jest.spyOn(global, 'setTimeout').mockImplementation(((
+      callback: (...args: unknown[]) => void,
+      ms?: number,
+      ...args: unknown[]
+    ) => {
+      if (ms !== timeoutMs) return realSetTimeout(callback, ms, ...args);
+
+      fire.push(() => callback(...args));
+      return realSetTimeout(() => undefined, 0);
+    }) as typeof setTimeout);
+
+    return { fire, restore: () => spy.mockRestore() };
+  };
+
+  describe('handleKeys and the OneAtTime timeout', () => {
+    const HANDLE_KEYS_TIMEOUT_MS = 600_000;
+    const blockData = { blockHash: '0x01', blockNumber: 1 };
+
+    let service: any;
+    let timeouts: ReturnType<typeof captureTimeouts>;
+    let updateCache: jest.SpyInstance;
+    let handleUnvetting: jest.SpyInstance;
+    let handleDeposit: jest.SpyInstance;
+    let setLastProcessedStateMeta: jest.SpyInstance;
+    let logError: jest.SpyInstance;
+
+    const hold = () => {
+      let release!: () => void;
+      const promise = new Promise<void>((resolve) => (release = resolve));
+      return { promise, release };
+    };
+    const flush = () => new Promise((resolve) => setImmediate(resolve));
+    const signalOfRun = (run: number): AbortSignal =>
+      updateCache.mock.calls[run][1];
+
+    beforeEach(() => {
+      timeouts = captureTimeouts(HANDLE_KEYS_TIMEOUT_MS);
+
+      service = guardianService as any;
+      logError = jest
+        .spyOn(loggerService, 'error')
+        .mockImplementation(() => undefined);
+      updateCache = jest
+        .spyOn(service.signingKeysRegistryService, 'handleNewBlock')
+        .mockResolvedValue(undefined);
+      jest
+        .spyOn(service.stakingModuleDataCollectorService, 'checkKeys')
+        .mockResolvedValue(undefined);
+      jest
+        .spyOn(service.guardianMessageService, 'pingMessageBroker')
+        .mockResolvedValue(undefined);
+      handleUnvetting = jest
+        .spyOn(service, 'handleUnvetting')
+        .mockResolvedValue(undefined);
+      handleDeposit = jest
+        .spyOn(service, 'handleDeposit')
+        .mockResolvedValue(undefined);
+      setLastProcessedStateMeta = jest.spyOn(
+        service,
+        'setLastProcessedStateMeta',
+      );
+    });
+
+    afterEach(() => {
+      timeouts.restore();
+    });
+
+    it('should pass an active signal to the cache update and finish in time', async () => {
+      await service.handleKeys([], blockData, []);
+
+      expect(updateCache).toHaveBeenCalledTimes(1);
+      expect(signalOfRun(0)).toBeInstanceOf(AbortSignal);
+      expect(signalOfRun(0).aborted).toBe(false);
+      expect(handleUnvetting).toHaveBeenCalledTimes(1);
+      expect(handleDeposit).toHaveBeenCalledTimes(1);
+      expect(setLastProcessedStateMeta).toHaveBeenCalledTimes(1);
+      expect(logError).not.toHaveBeenCalled();
+    });
+
+    it('should not unvet or deposit when the timeout comes during the cache update', async () => {
+      const cacheUpdate = hold();
+      updateCache.mockImplementationOnce(() => cacheUpdate.promise);
+
+      const run = service.handleKeys([], blockData, []);
+      timeouts.fire[0]();
+      await run;
+
+      expect(String(logError.mock.calls[0][0])).toContain(
+        `Timeout: handleKeys took longer than ${HANDLE_KEYS_TIMEOUT_MS}ms`,
+      );
+      expect(signalOfRun(0).aborted).toBe(true);
+
+      // the cache update of the old run ends after the timeout
+      cacheUpdate.release();
+      await flush();
+
+      expect(handleUnvetting).not.toHaveBeenCalled();
+      expect(handleDeposit).not.toHaveBeenCalled();
+      expect(setLastProcessedStateMeta).not.toHaveBeenCalled();
+    });
+
+    it('should not deposit when the timeout comes during unvetting', async () => {
+      const unvetting = hold();
+      handleUnvetting.mockImplementationOnce(() => unvetting.promise);
+
+      // the run reaches unvetting and waits there
+      const run = service.handleKeys([], blockData, []);
+      await flush();
+      expect(handleUnvetting).toHaveBeenCalledTimes(1);
+
+      timeouts.fire[0]();
+      await run;
+      expect(signalOfRun(0).aborted).toBe(true);
+
+      unvetting.release();
+      await flush();
+
+      expect(handleUnvetting).toHaveBeenCalledTimes(1);
+      expect(handleDeposit).not.toHaveBeenCalled();
+      expect(setLastProcessedStateMeta).not.toHaveBeenCalled();
+    });
+
+    it('should not move the processed block back when the timeout comes during deposits', async () => {
+      const deposit = hold();
+      handleDeposit.mockImplementationOnce(() => deposit.promise);
+
+      // the first run reaches deposits and waits there
+      const firstRun = service.handleKeys([], blockData, []);
+      await flush();
+      expect(handleDeposit).toHaveBeenCalledTimes(1);
+
+      timeouts.fire[0]();
+      await firstRun;
+      expect(signalOfRun(0).aborted).toBe(true);
+
+      // the next run finishes with a newer block
+      await service.handleKeys([], { blockHash: '0x02', blockNumber: 2 }, []);
+
+      // the first run wakes up later and saves nothing
+      deposit.release();
+      await flush();
+
+      expect(setLastProcessedStateMeta).toHaveBeenCalledTimes(1);
+      expect(setLastProcessedStateMeta).toHaveBeenCalledWith({
+        blockHash: '0x02',
+        blockNumber: 2,
+      });
+    });
+
+    it('should start the next run with its own signal after the timeout', async () => {
+      const cacheUpdate = hold();
+      updateCache.mockImplementationOnce(() => cacheUpdate.promise);
+
+      // the first run passes its timeout inside the cache update
+      const firstRun = service.handleKeys([], blockData, []);
+      timeouts.fire[0]();
+      await firstRun;
+
+      // the next run is admitted and finishes
+      await service.handleKeys([], { blockHash: '0x02', blockNumber: 2 }, []);
+
+      expect(updateCache).toHaveBeenCalledTimes(2);
+      expect(signalOfRun(0).aborted).toBe(true);
+      expect(signalOfRun(1).aborted).toBe(false);
+      expect(signalOfRun(1)).not.toBe(signalOfRun(0));
+      expect(handleUnvetting).toHaveBeenCalledTimes(1);
+      expect(handleDeposit).toHaveBeenCalledTimes(1);
+
+      // the first run wakes up later and adds nothing
+      cacheUpdate.release();
+      await flush();
+
+      expect(handleUnvetting).toHaveBeenCalledTimes(1);
+      expect(handleDeposit).toHaveBeenCalledTimes(1);
+      expect(setLastProcessedStateMeta).toHaveBeenCalledTimes(1);
+      expect(setLastProcessedStateMeta).toHaveBeenCalledWith({
+        blockHash: '0x02',
+        blockNumber: 2,
+      });
+    });
+  });
+
+  describe('handleKeys with a real signing keys cache', () => {
+    const HANDLE_KEYS_TIMEOUT_MS = 600_000;
+    const FIRST_FINALIZED_BLOCK = 25_000;
+    const SECOND_FINALIZED_BLOCK = 25_060;
+    const MODULE_A = `0x${'11'.repeat(20)}`;
+    const MODULE_B = `0x${'22'.repeat(20)}`;
+    const KEY = `0x${'ab'.repeat(48)}`;
+    const keyEvent = {
+      operatorIndex: 1,
+      key: KEY,
+      moduleAddress: MODULE_A,
+      logIndex: 3,
+      blockNumber: 25_030,
+      blockHash: `0x${'01'.repeat(32)}`,
+    };
+    const stakingModulesData = [
+      { stakingModuleAddress: MODULE_A, stakingModuleId: 1 },
+      { stakingModuleAddress: MODULE_B, stakingModuleId: 2 },
+    ];
+    const { signal } = new AbortController();
+
+    let service: any;
+    let store: any;
+    let timeouts: ReturnType<typeof captureTimeouts>;
+
+    beforeEach(async () => {
+      service = guardianService as any;
+      store = service.signingKeysRegistryService.store;
+      store.cacheDir = 'leveldb-spec';
+      store.cacheLayerDir = 'guardian-service-spec';
+      await store.initialize();
+
+      // only the timeout of OneAtTime is captured, the cache works with real I/O
+      timeouts = captureTimeouts(HANDLE_KEYS_TIMEOUT_MS);
+    });
+
+    afterEach(async () => {
+      timeouts.restore();
+
+      try {
+        await store.deleteCache(signal);
+        await store.close();
+      } catch (error) {}
+    });
+
+    it('should reject the cache write of a run that passed its timeout', async () => {
+      const registry = service.signingKeysRegistryService;
+      const logError = jest
+        .spyOn(loggerService, 'error')
+        .mockImplementation(() => undefined);
+      const handleUnvetting = jest
+        .spyOn(service, 'handleUnvetting')
+        .mockResolvedValue(undefined);
+      const handleDeposit = jest
+        .spyOn(service, 'handleDeposit')
+        .mockResolvedValue(undefined);
+      jest
+        .spyOn(service.stakingModuleDataCollectorService, 'checkKeys')
+        .mockResolvedValue(undefined);
+      jest
+        .spyOn(service.guardianMessageService, 'pingMessageBroker')
+        .mockResolvedValue(undefined);
+      jest.spyOn(registry, 'getDeploymentBlockByNetwork').mockResolvedValue(0);
+      jest
+        .spyOn(registry.provider, 'getBlock')
+        .mockResolvedValueOnce({ number: FIRST_FINALIZED_BLOCK })
+        .mockResolvedValueOnce({ number: SECOND_FINALIZED_BLOCK });
+
+      let requestStarted!: () => void;
+      const firstRequestStarted = new Promise<void>(
+        (resolve) => (requestStarted = resolve),
+      );
+      let finishFirstRequest!: () => void;
+      const firstRequest = new Promise<void>(
+        (resolve) => (finishFirstRequest = resolve),
+      );
+
+      // the last events request of the first run hangs, nothing can cancel it
+      jest
+        .spyOn(registry.fetcher, 'fetchEventsFallOver')
+        .mockImplementation(async (...range: unknown[]) => {
+          const [startBlock, endBlock] = range as [number, number];
+
+          if (endBlock === FIRST_FINALIZED_BLOCK) {
+            requestStarted();
+            await firstRequest;
+          }
+
+          const events =
+            keyEvent.blockNumber >= startBlock &&
+            keyEvent.blockNumber <= endBlock
+              ? [keyEvent]
+              : [];
+
+          return { events, startBlock, endBlock };
+        });
+
+      // the cache of a daemon that ran with one module
+      await store.insertEventsCacheBatch(
+        {
+          headers: {
+            stakingModulesAddresses: [MODULE_A],
+            startBlock: 0,
+            endBlock: 24_000,
+          },
+          data: [],
+        },
+        signal,
+      );
+
+      // the first run sees a new module, clears the cache and rebuilds it
+      const firstRun = service.handleKeys(
+        stakingModulesData,
+        { blockHash: '0x01', blockNumber: 25_100 },
+        [],
+      );
+      await firstRequestStarted;
+      expect((await store.getHeader()).headers.endBlock).toEqual(20_000);
+
+      // the timeout of the first run comes while its request hangs
+      timeouts.fire[0]();
+      await firstRun;
+      expect(String(logError.mock.calls[0][0])).toContain(
+        `Timeout: handleKeys took longer than ${HANDLE_KEYS_TIMEOUT_MS}ms`,
+      );
+
+      // the next run continues from the stored header and finishes
+      await service.handleKeys(
+        stakingModulesData,
+        { blockHash: '0x02', blockNumber: 25_101 },
+        [],
+      );
+      expect((await store.getHeader()).headers.endBlock).toEqual(
+        SECOND_FINALIZED_BLOCK,
+      );
+      expect(handleUnvetting).toHaveBeenCalledTimes(1);
+
+      // the request of the first run returns, and the run tries to write
+      const write = jest.spyOn(store, 'insertEventsCacheBatch');
+      finishFirstRequest();
+      for (let i = 0; i < 100 && write.mock.calls.length === 0; i++) {
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+
+      expect(write).toHaveBeenCalledTimes(1);
+      await expect(write.mock.results[0].value).rejects.toThrow(
+        `Timeout: handleKeys took longer than ${HANDLE_KEYS_TIMEOUT_MS}ms`,
+      );
+
+      // the cache keeps the state of the second run
+      const cached = await store.getCachedEvents([KEY]);
+      expect(cached.headers.endBlock).toEqual(SECOND_FINALIZED_BLOCK);
+      expect(cached.data).toEqual([keyEvent]);
+      expect(handleUnvetting).toHaveBeenCalledTimes(1);
+      expect(handleDeposit).toHaveBeenCalledTimes(1);
+    });
+  });
 });
