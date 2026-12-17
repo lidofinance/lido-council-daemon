@@ -33,7 +33,10 @@ export class DepositIntegrityCheckerService {
   public async putFinalizedEvents(
     eventsCache: VerifiedDepositEvent[],
   ): Promise<DepositTree> {
-    await this.putEventsToTree(this.finalizedTree, eventsCache);
+    // Insert into a copy: a rejected chunk must not leave the tree half filled.
+    const tree = this.finalizedTree.clone();
+    await this.putEventsToTree(tree, eventsCache);
+    this.finalizedTree = tree;
     return this.finalizedTree;
   }
 

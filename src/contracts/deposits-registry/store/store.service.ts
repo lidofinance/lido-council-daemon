@@ -319,6 +319,25 @@ export class DepositsRegistryStoreService {
   }
 
   /**
+   * Moves the cursor back to the block of the last cached event, in memory and
+   * on disk, by the same header rule as the start-up cleanup. Deletes nothing
+   * and does not reload the events from disk.
+   */
+  public async rewindHeadersToLastEvent(): Promise<void> {
+    const { data, headers } = this.cache;
+    const lastEvent = data[data.length - 1];
+    const next = this.formDepositEventHeaderForDeletion(lastEvent?.blockNumber);
+    if (next.endBlock >= headers.endBlock) return;
+
+    await this.db.put('headers', JSON.stringify(next));
+    this.cache.headers = next;
+    this.logger.warn(
+      'Deposit cache cursor moved back to the last cached event',
+      { from: headers.endBlock, to: next.endBlock },
+    );
+  }
+
+  /**
    * Deletes all deposit records from the database with keys greater than a specified number.
    * @param {number} depositCount - The number above which deposit keys will be deleted.
    * @returns {Promise<void>} A promise that resolves when the operation is complete.

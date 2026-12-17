@@ -64,10 +64,23 @@ export class DepositRegistryService {
     };
   }
 
+  private updateInFlight?: Promise<void>;
+
   /**
-   * Updates deposit events cache
+   * Updates deposit events cache. A guardian cycle that starts after the
+   * OneAtTime timeout of the previous one joins the update in flight: two
+   * updates must never write the tree and the store at the same time.
    */
-  public async updateEventsCache(): Promise<void> {
+  public updateEventsCache(): Promise<void> {
+    if (!this.updateInFlight) {
+      this.updateInFlight = this.runUpdateEventsCache().finally(() => {
+        this.updateInFlight = undefined;
+      });
+    }
+    return this.updateInFlight;
+  }
+
+  private async runUpdateEventsCache(): Promise<void> {
     const fetchTimeStart = performance.now();
 
     const [finalizedBlock, initialCache] = await Promise.all([
@@ -136,11 +149,25 @@ export class DepositRegistryService {
         endBlock: chunkToBlock,
       });
 
-      await this.sanityChecker.addEventGroupToIndex(
-        chunkStartBlock,
-        chunkToBlock,
-        sortedEvents,
-      );
+      try {
+        await this.sanityChecker.addEventGroupToIndex(
+          chunkStartBlock,
+          chunkToBlock,
+          sortedEvents,
+        );
+      } catch (error) {
+        // The tree rejected the chunk, so an earlier response was incomplete.
+        // Move the cursor back to the last cached event: the next cycle
+        // reads the range again.
+        try {
+          await this.store.rewindHeadersToLastEvent();
+        } catch (rewindError) {
+          this.logger.error('Deposit cache cursor rewind failed', {
+            error: String(rewindError),
+          });
+        }
+        throw error;
+      }
 
       // Even if the cache is not valid we can't help but write it down
       // because the delay in updating the cache will eventually cause
