@@ -27,6 +27,7 @@ import {
 } from './wallet.interfaces';
 import { Configuration } from 'common/config';
 import { getDsmStrategy } from 'contracts/security/dsm-version.strategy';
+import { NonceManagerWallet } from './nonce-manager-wallet';
 
 @Injectable()
 export class WalletService implements OnModuleInit {
@@ -179,8 +180,14 @@ export class WalletService implements OnModuleInit {
       privateKeys.push(Wallet.createRandom().privateKey);
     }
 
+    // On one chain the Data Bus and the DSM transactions share the nonces of the
+    // delegate. Two chains count them apart, so there the wallet is a plain one.
+    const { CHAIN_ID, EVM_CHAIN_DATA_BUS_CHAIN_ID } = this.config;
+    const DelegateWallet =
+      CHAIN_ID === EVM_CHAIN_DATA_BUS_CHAIN_ID ? NonceManagerWallet : Wallet;
+
     this.cachedWallets = privateKeys.map(
-      (privateKey) => new Wallet(privateKey),
+      (privateKey) => new DelegateWallet(privateKey),
     );
     return this.cachedWallets;
   }
