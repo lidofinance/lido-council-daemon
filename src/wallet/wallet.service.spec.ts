@@ -322,9 +322,7 @@ describe('WalletService', () => {
           vettedKeysByOperator: '0x00000000000000000000000000000001',
           dsmVersion: 5,
         }),
-      ).rejects.toThrow(
-        'A valid guardian address is required for DSM version 5',
-      );
+      ).rejects.toThrow('A valid guardian address is required for the DSM');
     });
   });
 

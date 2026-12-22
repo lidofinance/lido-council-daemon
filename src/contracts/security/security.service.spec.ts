@@ -116,25 +116,25 @@ describe('SecurityService', () => {
       );
     });
 
-    it('should allow DSM v5', async () => {
-      const VERSION = mockContractVersion(5);
+    it.each([5, 6])('should allow DSM v%i', async (version) => {
+      const VERSION = mockContractVersion(version);
 
-      await expect(securityService.version(blockTag)).resolves.toBe(5);
+      await expect(securityService.version(blockTag)).resolves.toBe(version);
       expect(VERSION).toHaveBeenCalledWith({ blockTag });
     });
 
     it('should reject unsupported DSM versions', async () => {
-      mockContractVersion(6);
+      mockContractVersion(7);
 
       await expect(securityService.version(blockTag)).rejects.toThrow(
-        'Unsupported DSM contract version found: 6',
+        'Unsupported DSM contract version found: 7',
       );
       expect(loggerService.warn).toHaveBeenCalledWith(
-        'Unsupported DSM contract version found: 6',
+        'Unsupported DSM contract version found: 7',
         expect.objectContaining({
           dsmContractAddress: address1,
           blockTag,
-          supportedVersions: [5],
+          supportedVersions: [5, 6],
         }),
       );
     });

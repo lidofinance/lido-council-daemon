@@ -8,7 +8,7 @@ The Lido Council Daemon monitors deposit contract keys and compares them to Lido
   - [Data Bus Transports](#data-bus-transports)
   - [Wallet Private Key](#wallet-private-key)
   - [Secrets from Files](#secrets-from-files)
-  - [DSM v5 Delegation](#dsm-v5-delegation)
+  - [DSM Delegation](#dsm-delegation)
   - [Keys-API Configuration](#keys-api-configuration)
 - [Example ENV Config File](#example-env-config-file)
 - [Running the Application](#running-the-application)
@@ -74,7 +74,7 @@ RPC_URL_FILE=/run/secrets/rpc-url
 PROVIDERS_URLS_FILE=/run/secrets/providers-urls
 ```
 
-### DSM v5 Delegation
+### DSM Delegation
 
 ```env
 DELEGATION_CONTRACT_ADDRESS=<delegation contract address>
@@ -82,11 +82,13 @@ WALLET_PRIVATE_KEY=<current delegate private key>
 WALLET_PRIVATE_KEY_2=<planned delegate private key>
 ```
 
-`DELEGATION_CONTRACT_ADDRESS` is the DSM guardian identity for DSM v5.
+The daemon supports DSM v5 and v6. The guardian side is the same in both.
+
+`DELEGATION_CONTRACT_ADDRESS` is the DSM guardian identity.
 `WALLET_PRIVATE_KEY` and `WALLET_PRIVATE_KEY_2` form the wallet pool: the
 current delegate key and the planned next one. Do not add the owner key.
 
-For every DSM v5 block snapshot, the daemon reads the effective delegate from
+For every block snapshot, the daemon reads the effective delegate from
 the delegation contract. It selects the matching key from the wallet pool.
 After a rotation becomes active, the daemon switches to the new key without a
 restart or config reload.
@@ -367,7 +369,7 @@ $ yarn start:dev
 
 Prometheus metrics are exposed via HTTP `/metrics` endpoint.
 Wallet balance and nonce metrics use the `delegateAddress` label. The label
-changes when the effective DSM v5 delegate changes.
+changes when the effective DSM delegate changes.
 
 ## Cache
 

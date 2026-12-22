@@ -1,5 +1,5 @@
 export interface GuardianSigningIdentity {
-  dsmVersion?: 4 | 5;
+  dsmVersion?: 4 | 5 | 6;
   guardianAddress?: string;
 }
 

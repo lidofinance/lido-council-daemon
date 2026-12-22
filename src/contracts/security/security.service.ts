@@ -24,7 +24,7 @@ import {
 } from './security.constants';
 import { DsmTxDeps, getDsmStrategy } from './dsm-version.strategy';
 
-export type DsmVersion = 4 | 5;
+export type DsmVersion = 4 | 5 | 6;
 
 export interface GuardianExecutionContext {
   dsmAddress: string;
@@ -204,9 +204,7 @@ export class SecurityService {
 
     const configuredAddress = this.config.DELEGATION_CONTRACT_ADDRESS;
     if (!configuredAddress || !utils.isAddress(configuredAddress)) {
-      throw new Error(
-        'DELEGATION_CONTRACT_ADDRESS is required for DSM version 5',
-      );
+      throw new Error('DELEGATION_CONTRACT_ADDRESS is required');
     }
 
     const guardianAddress = utils.getAddress(configuredAddress);

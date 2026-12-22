@@ -10,7 +10,7 @@ import type {
   SignPauseDataParams,
   SignUnvetDataParams,
 } from 'wallet/wallet.interfaces';
-import { DSM_CONTRACT_VERSION_5 } from './security.constants';
+import { DSM_CONTRACT_SUPPORTED_VERSIONS } from './security.constants';
 
 /**
  * Everything that differs between DSM versions lives here, and only here:
@@ -29,7 +29,7 @@ import { DSM_CONTRACT_VERSION_5 } from './security.constants';
  * argument, so an empty one is sent.
  */
 
-/** The compact pair on v4, the 65-byte blob on v5. */
+/** The compact pair on v4, the 65-byte blob on v5 and v6. */
 export type WireSignature = { r: string; vs: string } | string;
 
 export interface DsmTxDeps {
@@ -78,7 +78,7 @@ export interface DsmVersionStrategy {
 
 function requireGuardianAddress(guardianAddress?: string): string {
   if (!guardianAddress || !utils.isAddress(guardianAddress)) {
-    throw new Error('A valid guardian address is required for DSM version 5');
+    throw new Error('A valid guardian address is required for the DSM');
   }
   return utils.getAddress(guardianAddress);
 }
@@ -222,10 +222,16 @@ const v5Strategy: DsmVersionStrategy = {
 
 /**
  * The single version switch. Everything else asks the returned strategy.
- * Ping messages carry no DSM version. For them, it returns the v5 strategy.
+ * DSM v6 (LIP-44) adds top-ups and keeps the guardian side of v5: the same
+ * digests, `GuardianSignature` and pause and unvet methods. So both versions
+ * share one strategy.
+ * Ping messages carry no DSM version. For them, it returns the same strategy.
  */
 export function getDsmStrategy(dsmVersion?: number): DsmVersionStrategy {
-  if (dsmVersion !== undefined && dsmVersion !== DSM_CONTRACT_VERSION_5) {
+  const isSupported = DSM_CONTRACT_SUPPORTED_VERSIONS.some(
+    (supportedVersion) => supportedVersion === dsmVersion,
+  );
+  if (dsmVersion !== undefined && !isSupported) {
     throw new Error(`Unsupported DSM contract version: ${dsmVersion}`);
   }
   return v5Strategy;

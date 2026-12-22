@@ -1,7 +1,9 @@
 export const DSM_CONTRACT_VERSION_5 = 5;
+export const DSM_CONTRACT_VERSION_6 = 6;
 
 export const DSM_CONTRACT_SUPPORTED_VERSIONS = [
   DSM_CONTRACT_VERSION_5,
+  DSM_CONTRACT_VERSION_6,
 ] as const;
 
 export const ERC1271_INTERFACE_ID = '0x1626ba7e';
