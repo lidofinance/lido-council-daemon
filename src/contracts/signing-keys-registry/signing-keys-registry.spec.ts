@@ -1,12 +1,14 @@
 import { Test } from '@nestjs/testing';
-import { Block } from '@ethersproject/abstract-provider';
+import { providers } from 'ethers';
 import { MockProviderModule } from 'provider';
 import { SimpleFallbackJsonRpcBatchProvider } from '@lido-nestjs/execution';
 import { ConfigModule } from 'common/config';
 import { LoggerModule } from 'common/logger';
 import { PrometheusModule } from 'common/prometheus';
 import { RepositoryModule, RepositoryService } from 'contracts/repository';
-import { SigningKeysStoreService, SigningKeysStoreModule } from './store';
+import { SigningKeysStoreService } from './store';
+import { DB_DIR, DB_LAYER_DIR } from './store/store.constants';
+import { SIGNING_KEYS_REGISTRY_FINALIZED_TAG } from './signing-keys-registry.constants';
 import { mockRepository } from 'contracts/repository/repository.mock';
 import { LocatorService } from 'contracts/repository/locator/locator.service';
 import { mockLocator } from 'contracts/repository/locator/locator.mock';
@@ -17,11 +19,7 @@ import { WINSTON_MODULE_NEST_PROVIDER } from 'nest-winston';
 import { SigningKeysRegistryFetcherService } from './fetcher';
 
 describe('SigningKeysRegistryService', () => {
-  const defaultCacheValue = {
-    headers: {},
-    data: [] as any[],
-  };
-
+  const { signal } = new AbortController();
   let dbService: SigningKeysStoreService;
   let repositoryService: RepositoryService;
   let locatorService: LocatorService;
@@ -36,15 +34,17 @@ describe('SigningKeysRegistryService', () => {
         ConfigModule.forRoot(),
         MockProviderModule.forRoot(),
         RepositoryModule,
-        SigningKeysStoreModule.register(
-          defaultCacheValue,
-          'leveldb-spec',
-          'signing-keys-spec',
-        ),
         LoggerModule,
-        SigningKeysRegistryModule.register('latest'),
+        SigningKeysRegistryModule,
       ],
-    }).compile();
+    })
+      .overrideProvider(SIGNING_KEYS_REGISTRY_FINALIZED_TAG)
+      .useValue('latest')
+      .overrideProvider(DB_DIR)
+      .useValue('leveldb-spec')
+      .overrideProvider(DB_LAYER_DIR)
+      .useValue('signing-keys-spec')
+      .compile();
 
     dbService = moduleRef.get(SigningKeysStoreService);
     repositoryService = moduleRef.get(RepositoryService);
@@ -64,13 +64,13 @@ describe('SigningKeysRegistryService', () => {
 
   afterEach(async () => {
     try {
-      await dbService.deleteCache();
+      await dbService.deleteCache(signal);
       await dbService.close();
     } catch (error) {}
   });
 
   it('should clear cache and update if new module was added', async () => {
-    await dbService.insertEventsCacheBatch(cacheMock);
+    await dbService.insertEventsCacheBatch(cacheMock, signal);
     const result = await dbService.getEventsCache();
     const expected = cacheMock;
 
@@ -95,7 +95,7 @@ describe('SigningKeysRegistryService', () => {
       });
 
     jest.spyOn(provider, 'getBlock').mockImplementation(async () => {
-      return { number: endBlock } as Block;
+      return { number: endBlock } as providers.Block;
     });
 
     jest
@@ -106,10 +106,10 @@ describe('SigningKeysRegistryService', () => {
 
     const deleteCache = jest.spyOn(dbService, 'deleteCache');
 
-    await signingKeysRegistryService.handleNewBlock([
-      ...cacheMock.headers.stakingModulesAddresses,
-      newEvent.moduleAddress,
-    ]);
+    await signingKeysRegistryService.handleNewBlock(
+      [...cacheMock.headers.stakingModulesAddresses, newEvent.moduleAddress],
+      signal,
+    );
 
     expect(deleteCache).toHaveBeenCalledTimes(1);
 
@@ -124,6 +124,74 @@ describe('SigningKeysRegistryService', () => {
     expect(newResult.data.length).toEqual([...cacheMock.data, newEvent].length);
     expect(newResult.data).toEqual(
       expect.arrayContaining([...cacheMock.data, newEvent]),
+    );
+  });
+
+  it('should reject the write of an update that was aborted during an events request', async () => {
+    const modules = cacheMock.headers.stakingModulesAddresses;
+    await dbService.insertEventsCacheBatch(cacheMock, signal);
+
+    const firstFinalizedBlock = cacheMock.headers.endBlock + 100;
+    const secondFinalizedBlock = cacheMock.headers.endBlock + 200;
+
+    jest
+      .spyOn(signingKeysRegistryService, 'getDeploymentBlockByNetwork')
+      .mockResolvedValue(cacheMock.headers.startBlock);
+    jest
+      .spyOn(provider, 'getBlock')
+      .mockResolvedValueOnce({ number: firstFinalizedBlock } as providers.Block)
+      .mockResolvedValueOnce({
+        number: secondFinalizedBlock,
+      } as providers.Block);
+
+    let requestStarted!: () => void;
+    const firstRequestStarted = new Promise<void>(
+      (resolve) => (requestStarted = resolve),
+    );
+    let finishFirstRequest!: () => void;
+    const firstRequest = new Promise<void>(
+      (resolve) => (finishFirstRequest = resolve),
+    );
+
+    // the request of the first update cannot be cancelled, it ends later
+    jest
+      .spyOn(signingKeysFetch, 'fetchEventsFallOver')
+      .mockImplementationOnce(async (startBlock, endBlock) => {
+        requestStarted();
+        await firstRequest;
+        return { events: [], startBlock, endBlock };
+      })
+      .mockImplementation(async (startBlock, endBlock) => {
+        return { events: [], startBlock, endBlock };
+      });
+
+    const controller = new AbortController();
+    const firstUpdate = signingKeysRegistryService
+      .handleNewBlock(modules, controller.signal)
+      .then(
+        () => 'resolved',
+        (error: Error) => error.message,
+      );
+    await firstRequestStarted;
+
+    // the first run is aborted by its timeout, then the next run updates the cache
+    controller.abort(new Error('Timeout: the first run took too long'));
+    await signingKeysRegistryService.handleNewBlock(modules, signal);
+    expect((await dbService.getHeader()).headers.endBlock).toEqual(
+      secondFinalizedBlock,
+    );
+
+    const write = jest.spyOn(dbService, 'insertEventsCacheBatch');
+    finishFirstRequest();
+
+    // the store rejects the write of the aborted update
+    expect(await firstUpdate).toEqual('Timeout: the first run took too long');
+    expect(write).toHaveBeenCalledTimes(1);
+    await expect(write.mock.results[0].value).rejects.toThrow(
+      'Timeout: the first run took too long',
+    );
+    expect((await dbService.getHeader()).headers.endBlock).toEqual(
+      secondFinalizedBlock,
     );
   });
 

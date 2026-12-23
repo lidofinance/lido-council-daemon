@@ -7,6 +7,7 @@ The Lido Council Daemon monitors deposit contract keys and compares them to Lido
 - [Environment Variables](#environment-variables)
   - [Data Bus Transports](#data-bus-transports)
   - [Wallet Private Key](#wallet-private-key)
+  - [Secrets from Files](#secrets-from-files)
   - [DSM v5 Delegation](#dsm-v5-delegation)
   - [Keys-API Configuration](#keys-api-configuration)
 - [Example ENV Config File](#example-env-config-file)
@@ -24,20 +25,6 @@ Several environment variables must be set for the daemon to function properly. T
 
 ### Data Bus Transports
 
-You need to install one of the transports
-
-#### RabbitMQ
-
-```env
-...
-PUBSUB_SERVICE=rabbitmq
-
-RABBITMQ_URL=<rabbitmq url that supports ws>
-RABBITMQ_LOGIN=<rabbitmq login>
-RABBITMQ_PASSCODE=<rabbitmq password>
-...
-```
-
 #### EVM Chain transport
 
 ```env
@@ -46,11 +33,20 @@ PUBSUB_SERVICE=evm-chain
 
 EVM_CHAIN_DATA_BUS_ADDRESS=<evm transport contract address>
 EVM_CHAIN_DATA_BUS_PROVIDER_URL=<evm chain node url>
+EVM_CHAIN_DATA_BUS_CHAIN_ID=<data bus chain id>
 ...
 ```
 
-The EVM Chain transport sends transactions from the active wallet. It uses the
-legacy wallet with DSM v4 and the active delegate wallet with DSM v5.
+The EVM Chain transport sends transactions from the active delegate wallet.
+
+`EVM_CHAIN_DATA_BUS_PRIORITY_FEE_GWEI` sets the priority fee of these
+transactions, in gwei. It is optional. Without it, the wallet pays its default
+priority fee of 1.5 gwei. With it, the fee cap is twice the base fee of the
+latest block plus this priority fee.
+
+```env
+EVM_CHAIN_DATA_BUS_PRIORITY_FEE_GWEI=0.01
+```
 
 ### Wallet Private Key
 
@@ -60,10 +56,23 @@ WALLET_PRIVATE_KEY=<wallet private key>
 ...
 ```
 
-`WALLET_PRIVATE_KEY` is the guardian key for DSM v4 and the current
-delegate key for DSM v5. Keep it configured during the migration. If it is
-omitted, the daemon generates a random key, which works only with
-`DRY_RUN=true`.
+`WALLET_PRIVATE_KEY` is the current delegate key. Without it, the daemon
+generates a random key. A random key works only with `DRY_RUN=true`.
+
+### Secrets from Files
+
+These values can come from a file: `WALLET_PRIVATE_KEY`,
+`WALLET_PRIVATE_KEY_2`, `RPC_URL`, `PROVIDERS_URLS`,
+`EVM_CHAIN_DATA_BUS_PROVIDER_URL`, `EVM_CHAIN_DATA_BUS_PROVIDERS_URLS`,
+`KEYS_API_URL` and `KEYS_API_HOST`. Set `<NAME>_FILE` to the file path. The
+file wins over the env value. The daemon removes line breaks from the file. A
+list file holds the same comma-separated value as the env variable. The daemon masks these values in its
+logs.
+
+```env
+RPC_URL_FILE=/run/secrets/rpc-url
+PROVIDERS_URLS_FILE=/run/secrets/providers-urls
+```
 
 ### DSM v5 Delegation
 
@@ -85,8 +94,7 @@ restart or config reload.
 The daemon stops the cycle if no configured key matches, unless `DRY_RUN` is
 enabled. It also stops if the delegate is revoked or the delegation contract
 is terminated. Each delegate account needs enough ETH on the execution layer.
-If the EVM Chain transport is enabled, it also needs funds on the Data Bus
-chain.
+It also needs funds on the Data Bus chain.
 
 ### Dry Run
 
@@ -146,13 +154,13 @@ LOG_LEVEL=info
 # Log format: simple or json
 LOG_FORMAT=simple
 
-# Pubsub (default: rabbitmq)
-PUBSUB_SERVICE=rabbitmq
+# Pubsub (default: evm-chain)
+PUBSUB_SERVICE=evm-chain
 
-# RabbitMQ
-RABBITMQ_URL=wss://rabbitmq_url
-RABBITMQ_LOGIN=test
-RABBITMQ_PASSCODE=test
+# Data Bus
+EVM_CHAIN_DATA_BUS_ADDRESS=
+EVM_CHAIN_DATA_BUS_PROVIDER_URL=
+EVM_CHAIN_DATA_BUS_CHAIN_ID=100
 
 # Private key
 # Used to sign transactions and stop the protocol.
@@ -236,16 +244,17 @@ services:
       - PORT=3000
       - LOG_LEVEL=${LOG_LEVEL}
       - LOG_FORMAT=${LOG_FORMAT}
+      - CHAIN_ID=${CHAIN_ID}
       - RPC_URL=${RPC_URL}
       - WALLET_PRIVATE_KEY=${WALLET_PRIVATE_KEY}
       - WALLET_PRIVATE_KEY_2=${WALLET_PRIVATE_KEY_2}
       - DELEGATION_CONTRACT_ADDRESS=${DELEGATION_CONTRACT_ADDRESS}
       - KEYS_API_HOST=http://keys_api_service_api
       - KEYS_API_PORT=3001
-      - PUBSUB_SERVICE=rabbitmq
-      - RABBITMQ_URL=${RABBITMQ_URL}
-      - RABBITMQ_LOGIN=${RABBITMQ_LOGIN}
-      - RABBITMQ_PASSCODE=${RABBITMQ_PASSCODE}
+      - PUBSUB_SERVICE=evm-chain
+      - EVM_CHAIN_DATA_BUS_ADDRESS=${EVM_CHAIN_DATA_BUS_ADDRESS}
+      - EVM_CHAIN_DATA_BUS_PROVIDER_URL=${EVM_CHAIN_DATA_BUS_PROVIDER_URL}
+      - EVM_CHAIN_DATA_BUS_CHAIN_ID=${EVM_CHAIN_DATA_BUS_CHAIN_ID}
     depends_on:
       - keys_api_service_api
     volumes:
@@ -311,6 +320,22 @@ info: New staking router state cycle end
 
 ## Development
 
+Use Node.js **24.22.3** and Yarn **1.22.22**:
+
+```bash
+nvm install
+nvm use
+yarn install --frozen-lockfile --non-interactive
+yarn build
+yarn typecheck
+yarn lint
+```
+
+Dependencies use exact versions. See [dependency maintenance](docs/dependencies.md)
+for security overrides and compatibility checks. The Docker runtime contains
+production dependencies only. The image builds on Docker Hardened Images
+(`dhi.io/node`, Debian 13): run `docker login dhi.io` once before `docker build`. HTTP and HTTPS RPC requests use fresh connections.
+
 ### Copy env file for development and print your RPC_URL
 
 ```bash
@@ -322,7 +347,7 @@ cp develop.env ./.env
 + RPC_URL=https://mainnet.infura.io/v3/***
 ```
 
-### Starting the development environment (PostgreSQL, KAPI, Grafana, Prometheus, RabbitMQ)
+### Starting the development environment (PostgreSQL, KAPI, Grafana, Prometheus)
 
 ```bash
 docker-compose -f ./docker-compose.dev.yml up -d
@@ -367,7 +392,20 @@ $ yarn test:e2e
 $ yarn test:cov
 ```
 
-To run e2e tests, ensure the RPC_URL environment variable is set to the Goerli provider's endpoint, and generate private keys, which should be subsequently set in the WALLET_PRIVATE_KEY variable.
+Fork e2e tests need a Hoodi `RPC_URL` (chain ID 560048),
+Docker, and a new test-only `WALLET_PRIVATE_KEY`. Set
+`PROVIDERS_URLS=http://127.0.0.1:8545` and
+`EVM_CHAIN_DATA_BUS_PROVIDER_URL=http://127.0.0.1:8545` so daemon calls use
+the local Hardhat fork. The upstream RPC supplies read-only fork state.
+Do not use a production wallet. `yarn test:e2e` runs the preflight first.
+All fork suites use the current Hoodi head, so the node needs no archive. It
+must serve the state of the fork block while the suite runs. The EDF suite
+requires DSM v5 at that head.
+
+The suite pulls pinned Keys API and PostgreSQL images. It creates
+`council-e2e-keys-api`, `council-e2e-pgdb` and `council-e2e-network`.
+The database uses the Docker volume `council-e2e-pgdata-560048`. Tests stop these containers;
+remove the stopped test containers when no longer needed. Keys API uses AMD64 emulation on ARM64 hosts.
 
 ## Release flow
 

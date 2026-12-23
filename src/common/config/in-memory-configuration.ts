@@ -18,14 +18,13 @@ import {
   ValidatorConstraintInterface,
 } from 'class-validator';
 import { Injectable } from '@nestjs/common';
+import { LOG_LEVELS } from 'common/logger/winston-level';
 import { Configuration, PubsubService, NonEmptyArray } from './configuration';
-import { SASLMechanism } from '../../transport';
 import { implementationOf } from '../di/decorators/implementationOf';
 import { ethers, BigNumber } from 'ethers';
 import { TransformToWei } from 'common/decorators/transform-to-wei';
+import { parseUrlList } from './secrets';
 
-const RABBITMQ = 'rabbitmq';
-const KAFKA = 'kafka';
 const EVM_CHAIN = 'evm-chain';
 
 @ValidatorConstraint({ name: 'isEthereumPrivateKey', async: false })
@@ -46,6 +45,17 @@ class IsEthereumPrivateKey implements ValidatorConstraintInterface {
   }
 }
 
+@ValidatorConstraint({ name: 'isNotNegative', async: false })
+class IsNotNegative implements ValidatorConstraintInterface {
+  validate(value: unknown): boolean {
+    return BigNumber.isBigNumber(value) && !value.isNegative();
+  }
+
+  defaultMessage(args?: ValidationArguments): string {
+    return `${args?.property ?? 'value'} must not be negative`;
+  }
+}
+
 @Injectable()
 @implementationOf(Configuration)
 export class InMemoryConfiguration implements Configuration {
@@ -60,25 +70,30 @@ export class InMemoryConfiguration implements Configuration {
   PORT = 3000;
 
   @IsNotEmpty()
-  @IsIn(['error', 'warning', 'notice', 'info', 'debug'])
+  @IsIn(LOG_LEVELS)
   LOG_LEVEL = 'info';
 
   @IsString()
   @IsIn(['simple', 'json'])
   LOG_FORMAT = 'json';
 
+  @ValidateIf((conf) => !conf.PROVIDERS_URLS)
   @IsNotEmpty()
   @IsString()
   RPC_URL = '';
+
+  @IsString()
+  RPC_URL_FILE = '';
 
   // New array-based provider configuration with backward compatibility
   @IsOptional()
   @IsArray()
   @ArrayMinSize(1)
-  @Transform(({ value }) =>
-    value?.split(',').map((url: string) => url.replace(/\/$/, '').trim()),
-  )
+  @Transform(({ value }) => parseUrlList(value))
   PROVIDERS_URLS?: NonEmptyArray<string>;
+
+  @IsString()
+  PROVIDERS_URLS_FILE = '';
 
   @IsNotEmpty()
   @IsNumber()
@@ -88,13 +103,11 @@ export class InMemoryConfiguration implements Configuration {
   CHAIN_ID!: number;
 
   /**
-   * Pool of two equal wallet keys. The daemon decides on every block which
-   * one to sign with: on DSM v4 it takes the first key (legacy guardian
-   * EOA); on DSM v5 it reads the effective delegate from the delegation
-   * contract and takes whichever key matches it. So a migration or a delegate
-   * rotation needs no restart, and after it completes the retired key is
-   * simply removed from the pool. Each key is a plain env value or a `_FILE`
-   * path to a secret.
+   * Pool of two equal wallet keys. On every block, the daemon reads the
+   * effective delegate from the delegation contract and signs with the
+   * matching key. A delegate rotation needs no restart. After the rotation,
+   * remove the retired key from the pool. Each key is a plain env value or a
+   * `_FILE` path to a secret.
    */
   @IsString()
   WALLET_PRIVATE_KEY = '';
@@ -110,70 +123,11 @@ export class InMemoryConfiguration implements Configuration {
   WALLET_PRIVATE_KEY_2_FILE = '';
 
   @IsString()
-  KAFKA_CLIENT_ID = '';
-
-  @IsString()
   BROKER_TOPIC = 'defender';
 
   @IsString()
-  @IsIn([KAFKA, RABBITMQ, EVM_CHAIN])
-  PUBSUB_SERVICE: PubsubService = RABBITMQ;
-
-  @ValidateIf((conf) => conf.PUBSUB_SERVICE === KAFKA)
-  @IsNotEmpty()
-  @IsString()
-  KAFKA_BROKER_ADDRESS_1 = '';
-
-  @ValidateIf((conf) => conf.PUBSUB_SERVICE === KAFKA)
-  @IsString()
-  KAFKA_BROKER_ADDRESS_2 = '';
-
-  @ValidateIf((conf) => conf.PUBSUB_SERVICE === KAFKA)
-  @IsNotEmpty()
-  @Transform(({ value }) => (value.toLowerCase() == 'true' ? true : false), {
-    toClassOnly: true,
-  })
-  KAFKA_SSL = false;
-
-  @ValidateIf((conf) => conf.PUBSUB_SERVICE === KAFKA)
-  @IsNotEmpty()
-  @IsString()
-  @IsIn(['plain', 'scram-sha-256', 'scram-sha-512'])
-  KAFKA_SASL_MECHANISM: SASLMechanism = 'scram-sha-256';
-
-  @ValidateIf((conf) => conf.PUBSUB_SERVICE === KAFKA)
-  @IsNotEmpty()
-  @IsString()
-  KAFKA_USERNAME = '';
-
-  @ValidateIf((conf) => conf.PUBSUB_SERVICE === KAFKA)
-  @IsNotEmpty()
-  @IsString()
-  KAFKA_PASSWORD = '';
-
-  @ValidateIf((conf) => conf.PUBSUB_SERVICE === RABBITMQ)
-  @IsNotEmpty()
-  @IsString()
-  RABBITMQ_URL = '';
-
-  @ValidateIf((conf) => conf.PUBSUB_SERVICE === RABBITMQ)
-  @IsNotEmpty()
-  @IsString()
-  RABBITMQ_LOGIN = '';
-
-  @ValidateIf(
-    (conf) => conf.PUBSUB_SERVICE === RABBITMQ && !conf.RABBITMQ_PASSCODE_FILE,
-  )
-  @IsNotEmpty()
-  @IsString()
-  RABBITMQ_PASSCODE = '';
-
-  @ValidateIf(
-    (conf) => conf.PUBSUB_SERVICE === RABBITMQ && !conf.RABBITMQ_PASSCODE,
-  )
-  @IsString()
-  @IsNotEmpty()
-  RABBITMQ_PASSCODE_FILE = '';
+  @IsIn([EVM_CHAIN])
+  PUBSUB_SERVICE: PubsubService = EVM_CHAIN;
 
   @IsOptional()
   @IsNumber()
@@ -199,12 +153,18 @@ export class InMemoryConfiguration implements Configuration {
   @IsString()
   KEYS_API_HOST = '';
 
+  @IsString()
+  KEYS_API_HOST_FILE = '';
+
   @ValidateIf((conf) => {
     return !conf.KEYS_API_PORT && !conf.KEYS_API_HOST;
   })
   @IsNotEmpty()
   @IsString()
   KEYS_API_URL = '';
+
+  @IsString()
+  KEYS_API_URL_FILE = '';
 
   @IsOptional()
   @IsString()
@@ -244,20 +204,28 @@ export class InMemoryConfiguration implements Configuration {
   @IsString()
   EVM_CHAIN_DATA_BUS_ADDRESS = '';
 
-  @ValidateIf((conf) => conf.PUBSUB_SERVICE === EVM_CHAIN)
+  @ValidateIf(
+    (conf) =>
+      conf.PUBSUB_SERVICE === EVM_CHAIN &&
+      !conf.EVM_CHAIN_DATA_BUS_PROVIDERS_URLS,
+  )
   @IsNotEmpty()
   @IsString()
   EVM_CHAIN_DATA_BUS_PROVIDER_URL = '';
+
+  @IsString()
+  EVM_CHAIN_DATA_BUS_PROVIDER_URL_FILE = '';
 
   // New array-based data bus configuration with backward compatibility
   @ValidateIf((conf) => conf.PUBSUB_SERVICE === EVM_CHAIN)
   @IsOptional()
   @IsArray()
   @ArrayMinSize(1)
-  @Transform(({ value }) =>
-    value?.split(',').map((url: string) => url.replace(/\/$/, '').trim()),
-  )
+  @Transform(({ value }) => parseUrlList(value))
   EVM_CHAIN_DATA_BUS_PROVIDERS_URLS?: NonEmptyArray<string>;
+
+  @IsString()
+  EVM_CHAIN_DATA_BUS_PROVIDERS_URLS_FILE = '';
 
   @ValidateIf((conf) => conf.PUBSUB_SERVICE === EVM_CHAIN)
   @IsNotEmpty()
@@ -273,4 +241,24 @@ export class InMemoryConfiguration implements Configuration {
   @IsInstance(BigNumber)
   EVM_CHAIN_DATA_BUS_WALLET_MIN_BALANCE: BigNumber =
     ethers.utils.parseEther('1');
+
+  // Priority fee of data bus transactions, in gwei. Stored in wei.
+  // When not set, the wallet applies its default priority fee.
+  @ValidateIf((conf) => conf.PUBSUB_SERVICE === EVM_CHAIN)
+  @IsOptional()
+  @Transform(
+    ({ value }) => {
+      if (!value) return undefined;
+      try {
+        return ethers.utils.parseUnits(value, 'gwei');
+      } catch {
+        // Not a number: the validators below report the variable
+        return NaN;
+      }
+    },
+    { toClassOnly: true },
+  )
+  @IsInstance(BigNumber)
+  @Validate(IsNotNegative)
+  EVM_CHAIN_DATA_BUS_PRIORITY_FEE_GWEI?: BigNumber;
 }

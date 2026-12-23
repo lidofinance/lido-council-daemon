@@ -11,9 +11,7 @@ import {
 } from 'generated';
 import { RepositoryModule, RepositoryService } from 'contracts/repository';
 import { LocatorService } from 'contracts/repository/locator/locator.service';
-import { Interface } from '@ethersproject/abi';
-import { BigNumber } from '@ethersproject/bignumber';
-import { hexZeroPad } from '@ethersproject/bytes';
+import { utils, BigNumber } from 'ethers';
 import { WINSTON_MODULE_NEST_PROVIDER } from 'nest-winston';
 import { LoggerService } from '@nestjs/common';
 import { PrometheusModule } from 'common/prometheus';
@@ -23,22 +21,12 @@ import { mockLocator } from 'contracts/repository/locator/locator.mock';
 import { mockRepository } from 'contracts/repository/repository.mock';
 import { GuardianExecutionContext } from './security.service';
 
-jest.mock('../../transport/stomp/stomp.client');
-
 const TEST_MODULE_ID = 1;
 
 describe('SecurityService', () => {
-  const address1 = hexZeroPad('0x1', 20);
-  const address2 = hexZeroPad('0x2', 20);
-  const blockTag = { blockHash: hexZeroPad('0x4', 32) };
-  const legacyContext: GuardianExecutionContext = {
-    dsmAddress: address1,
-    dsmVersion: 4,
-    delegateAddress: address1,
-    guardianAddress: address1,
-    guardianIndex: 0,
-    mode: 'legacy-eoa',
-  };
+  const address1 = utils.hexZeroPad('0x1', 20);
+  const address2 = utils.hexZeroPad('0x2', 20);
+  const blockTag = { blockHash: utils.hexZeroPad('0x4', 32) };
   const edfContext: GuardianExecutionContext = {
     dsmAddress: address1,
     dsmVersion: 5,
@@ -53,6 +41,7 @@ describe('SecurityService', () => {
   let repositoryService: RepositoryService;
   let walletService: WalletService;
   let loggerService: LoggerService;
+  let signerContext: GuardianExecutionContext;
 
   beforeEach(async () => {
     const moduleRef = await Test.createTestingModule({
@@ -71,6 +60,7 @@ describe('SecurityService', () => {
     repositoryService = moduleRef.get(RepositoryService);
     walletService = moduleRef.get(WalletService);
     loggerService = moduleRef.get(WINSTON_MODULE_NEST_PROVIDER);
+    signerContext = { ...edfContext, delegateAddress: walletService.address };
 
     jest.spyOn(loggerService, 'warn').mockImplementation(() => undefined);
     jest.spyOn(loggerService, 'log').mockImplementation(() => undefined);
@@ -87,7 +77,7 @@ describe('SecurityService', () => {
       const mockProviderCall = jest
         .spyOn(provider, 'call')
         .mockImplementation(async () => {
-          const iface = new Interface(SecurityAbi__factory.abi);
+          const iface = new utils.Interface(SecurityAbi__factory.abi);
           const result = [expected];
           return iface.encodeFunctionResult('getGuardians', result);
         });
@@ -118,11 +108,12 @@ describe('SecurityService', () => {
       );
     });
 
-    it('should allow DSM v4', async () => {
-      const VERSION = mockContractVersion(4);
+    it('should reject DSM v4', async () => {
+      mockContractVersion(4);
 
-      await expect(securityService.version(blockTag)).resolves.toBe(4);
-      expect(VERSION).toHaveBeenCalledWith({ blockTag });
+      await expect(securityService.version(blockTag)).rejects.toThrow(
+        'Unsupported DSM contract version found: 4',
+      );
     });
 
     it('should allow DSM v5', async () => {
@@ -143,7 +134,7 @@ describe('SecurityService', () => {
         expect.objectContaining({
           dsmContractAddress: address1,
           blockTag,
-          supportedVersions: [4, 5],
+          supportedVersions: [5],
         }),
       );
     });
@@ -160,7 +151,7 @@ describe('SecurityService', () => {
         .mockReturnValue(preflight);
       const getGuardianExecutionContext = jest
         .spyOn(securityService, 'getGuardianExecutionContext')
-        .mockResolvedValue(legacyContext);
+        .mockResolvedValue(signerContext);
       const monitorGuardianBalance = jest
         .spyOn(walletService, 'monitorGuardianBalance')
         .mockResolvedValue(undefined);
@@ -171,14 +162,14 @@ describe('SecurityService', () => {
       expect(getGuardianExecutionContext).toHaveBeenCalledWith(blockTag);
 
       finishPreflight();
-      await expect(initialization).resolves.toBe(legacyContext);
+      await expect(initialization).resolves.toBe(signerContext);
       await preflight;
       expect(monitorGuardianBalance).toHaveBeenCalledTimes(1);
     });
   });
 
   describe('logEdfReadiness', () => {
-    const delegationAddress = hexZeroPad('0x5', 20);
+    const delegationAddress = utils.hexZeroPad('0x5', 20);
 
     beforeEach(() => {
       jest
@@ -236,7 +227,7 @@ describe('SecurityService', () => {
         delegationAddress;
       jest.spyOn(provider, 'getCode').mockResolvedValue('0x1234');
       jest.spyOn(DelegationContractAbi__factory, 'connect').mockReturnValue({
-        getDelegate: jest.fn().mockResolvedValue(hexZeroPad('0x0', 20)),
+        getDelegate: jest.fn().mockResolvedValue(utils.hexZeroPad('0x0', 20)),
         supportsInterface: jest.fn().mockResolvedValue(true),
       } as any);
 
@@ -329,11 +320,11 @@ describe('SecurityService', () => {
 
   describe('signDepositData', () => {
     it('should add prefix', async () => {
-      const prefix = hexZeroPad('0x1', 32);
-      const depositRoot = hexZeroPad('0x2', 32);
+      const prefix = utils.hexZeroPad('0x1', 32);
+      const depositRoot = utils.hexZeroPad('0x2', 32);
       const nonce = 1;
       const blockNumber = 1;
-      const blockHash = hexZeroPad('0x3', 32);
+      const blockHash = utils.hexZeroPad('0x3', 32);
       const args = [
         depositRoot,
         nonce,
@@ -344,7 +335,7 @@ describe('SecurityService', () => {
 
       const mockGetAttestMessagePrefix = jest
         .spyOn(securityService, 'getAttestMessagePrefix')
-        .mockImplementation(async () => hexZeroPad('0x1', 32));
+        .mockImplementation(async () => utils.hexZeroPad('0x1', 32));
       const mockVersion = jest
         .spyOn(securityService, 'version')
         .mockImplementation(async () => 3);
@@ -353,20 +344,20 @@ describe('SecurityService', () => {
 
       const signature = await securityService.signDepositData(
         ...args,
-        legacyContext,
+        signerContext,
       );
 
       expect(mockGetAttestMessagePrefix).toHaveBeenCalledTimes(1);
       expect(mockVersion).not.toHaveBeenCalled();
-      expect(signDepositData).toBeCalledWith({
+      expect(signDepositData).toHaveBeenCalledWith({
         prefix,
         depositRoot,
         nonce,
         blockNumber,
         blockHash,
         stakingModuleId: TEST_MODULE_ID,
-        dsmVersion: 4,
-        guardianAddress: address1,
+        dsmVersion: 5,
+        guardianAddress: address2,
       });
       expect(signature).toEqual(
         expect.objectContaining({
@@ -386,7 +377,7 @@ describe('SecurityService', () => {
 
       const mockGetPauseMessagePrefix = jest
         .spyOn(securityService, 'getPauseMessagePrefix')
-        .mockImplementation(async () => hexZeroPad('0x2', 32));
+        .mockImplementation(async () => utils.hexZeroPad('0x2', 32));
       const mockVersion = jest
         .spyOn(securityService, 'version')
         .mockImplementation(async () => 3);
@@ -396,16 +387,16 @@ describe('SecurityService', () => {
       const signature = await securityService.signPauseData(
         blockNumber,
         blockHash,
-        legacyContext,
+        signerContext,
       );
       expect(mockGetPauseMessagePrefix).toHaveBeenCalledTimes(1);
       expect(mockVersion).not.toHaveBeenCalled();
-      expect(signPauseData).toBeCalledWith({
+      expect(signPauseData).toHaveBeenCalledWith({
         blockNumber: 1,
         prefix:
           '0x0000000000000000000000000000000000000000000000000000000000000002',
-        dsmVersion: 4,
-        guardianAddress: address1,
+        dsmVersion: 5,
+        guardianAddress: address2,
       });
       expect(signature).toEqual(
         expect.objectContaining({
@@ -419,7 +410,7 @@ describe('SecurityService', () => {
   });
 
   describe('pauseDeposits', () => {
-    const hash = hexZeroPad('0x1', 32);
+    const hash = utils.hexZeroPad('0x1', 32);
     const blockNumber = 10;
     const blockHash = '0x';
 
@@ -434,7 +425,7 @@ describe('SecurityService', () => {
       await mockRepository(repositoryService);
       mockGetPauseMessagePrefix = jest
         .spyOn(securityService, 'getPauseMessagePrefix')
-        .mockImplementation(async () => hexZeroPad('0x2', 32));
+        .mockImplementation(async () => utils.hexZeroPad('0x2', 32));
       jest.spyOn(securityService, 'version').mockImplementation(async () => 3);
 
       mockPauseDeposits = jest
@@ -443,14 +434,15 @@ describe('SecurityService', () => {
 
       mockGetContractWithSigner = jest
         .spyOn(securityService, 'getContractWithSigner')
-        .mockImplementation(
-          () => ({ pauseDeposits: mockPauseDeposits } as any),
-        );
+        .mockImplementation(() => ({}) as any);
+      jest
+        .spyOn(securityService, 'getDelegationContractWithSigner')
+        .mockImplementation(() => ({ execute: mockPauseDeposits }) as any);
 
       signature = await securityService.signPauseData(
         blockNumber,
         blockHash,
-        legacyContext,
+        signerContext,
       );
     });
 
@@ -458,7 +450,7 @@ describe('SecurityService', () => {
       await securityService.pauseDeposits(
         blockNumber,
         signature,
-        legacyContext,
+        signerContext,
       );
 
       expect(mockPauseDeposits).toHaveBeenCalledTimes(1);
@@ -469,8 +461,8 @@ describe('SecurityService', () => {
 
     it('should exit if the previous call is not completed', async () => {
       await Promise.all([
-        securityService.pauseDeposits(blockNumber, signature, legacyContext),
-        securityService.pauseDeposits(blockNumber, signature, legacyContext),
+        securityService.pauseDeposits(blockNumber, signature, signerContext),
+        securityService.pauseDeposits(blockNumber, signature, signerContext),
       ]);
 
       expect(mockPauseDeposits).toHaveBeenCalledTimes(1);
@@ -492,7 +484,7 @@ describe('SecurityService', () => {
   });
 
   describe('getGuardianExecutionContext fail-closed (v5)', () => {
-    const delegationAddress = hexZeroPad('0x5', 20);
+    const delegationAddress = utils.hexZeroPad('0x5', 20);
 
     afterEach(() => {
       jest.restoreAllMocks();
@@ -587,8 +579,8 @@ describe('SecurityService', () => {
   });
 
   describe('EDF execution routing', () => {
-    const hash = hexZeroPad('0x1', 32);
-    const blockHash = hexZeroPad('0x3', 32);
+    const hash = utils.hexZeroPad('0x1', 32);
+    const blockHash = utils.hexZeroPad('0x3', 32);
 
     beforeEach(() => {
       jest
@@ -617,7 +609,7 @@ describe('SecurityService', () => {
           [
             10,
             {
-              guardian: hexZeroPad('0x0', 20),
+              guardian: utils.hexZeroPad('0x0', 20),
               signature: '0x',
             },
           ],
@@ -661,7 +653,7 @@ describe('SecurityService', () => {
             operatorIds,
             vettedKeysByOperator,
             {
-              guardian: hexZeroPad('0x0', 20),
+              guardian: utils.hexZeroPad('0x0', 20),
               signature: '0x',
             },
           ],
@@ -677,7 +669,7 @@ describe('SecurityService', () => {
     it('should add prefix', async () => {
       const nonce = 1;
       const blockNumber = 10;
-      const blockHash = hexZeroPad('0x3', 32);
+      const blockHash = utils.hexZeroPad('0x3', 32);
       const stakingModuleId = 1;
       const operatorIds = '0x00000000000000010000000000000002';
       const vettedKeysByOperator =
@@ -685,7 +677,7 @@ describe('SecurityService', () => {
 
       const mockGetUnvetMessagePrefix = jest
         .spyOn(securityService, 'getUnvetMessagePrefix')
-        .mockImplementation(async () => hexZeroPad('0x2', 32));
+        .mockImplementation(async () => utils.hexZeroPad('0x2', 32));
       const mockVersion = jest
         .spyOn(securityService, 'version')
         .mockImplementation(async () => 3);
@@ -699,11 +691,11 @@ describe('SecurityService', () => {
         stakingModuleId,
         operatorIds,
         vettedKeysByOperator,
-        legacyContext,
+        signerContext,
       );
       expect(mockGetUnvetMessagePrefix).toHaveBeenCalledTimes(1);
       expect(mockVersion).not.toHaveBeenCalled();
-      expect(signUnvetData).toBeCalledWith({
+      expect(signUnvetData).toHaveBeenCalledWith({
         blockNumber,
         blockHash,
         stakingModuleId,
@@ -712,8 +704,8 @@ describe('SecurityService', () => {
         vettedKeysByOperator,
         prefix:
           '0x0000000000000000000000000000000000000000000000000000000000000002',
-        dsmVersion: 4,
-        guardianAddress: address1,
+        dsmVersion: 5,
+        guardianAddress: address2,
       });
       expect(signature).toEqual(
         expect.objectContaining({
@@ -727,11 +719,11 @@ describe('SecurityService', () => {
   });
 
   describe('unvetSigningKeys', () => {
-    const hash = hexZeroPad('0x1', 32);
+    const hash = utils.hexZeroPad('0x1', 32);
 
     const nonce = 1;
     const blockNumber = 10;
-    const blockHash = hexZeroPad('0x3', 32);
+    const blockHash = utils.hexZeroPad('0x3', 32);
     const stakingModuleId = 1;
     const operatorIds = '0x00000000000000010000000000000002';
     const vettedKeysByOperator =
@@ -748,7 +740,7 @@ describe('SecurityService', () => {
       await mockRepository(repositoryService);
       mockGetUnvetMessagePrefix = jest
         .spyOn(securityService, 'getUnvetMessagePrefix')
-        .mockImplementation(async () => hexZeroPad('0x2', 32));
+        .mockImplementation(async () => utils.hexZeroPad('0x2', 32));
 
       mockUnvetSigningKeys = jest
         .fn()
@@ -756,9 +748,10 @@ describe('SecurityService', () => {
 
       mockGetContractWithSigner = jest
         .spyOn(securityService, 'getContractWithSigner')
-        .mockImplementation(
-          () => ({ unvetSigningKeys: mockUnvetSigningKeys } as any),
-        );
+        .mockImplementation(() => ({}) as any);
+      jest
+        .spyOn(securityService, 'getDelegationContractWithSigner')
+        .mockImplementation(() => ({ execute: mockUnvetSigningKeys }) as any);
 
       signature = await securityService.signUnvetData(
         nonce,
@@ -767,7 +760,7 @@ describe('SecurityService', () => {
         stakingModuleId,
         operatorIds,
         vettedKeysByOperator,
-        legacyContext,
+        signerContext,
       );
     });
 
@@ -780,7 +773,7 @@ describe('SecurityService', () => {
         operatorIds,
         vettedKeysByOperator,
         signature,
-        legacyContext,
+        signerContext,
       );
 
       expect(mockUnvetSigningKeys).toHaveBeenCalledTimes(1);
@@ -799,7 +792,7 @@ describe('SecurityService', () => {
           operatorIds,
           vettedKeysByOperator,
           signature,
-          legacyContext,
+          signerContext,
         ),
         securityService.unvetSigningKeys(
           nonce,
@@ -809,7 +802,7 @@ describe('SecurityService', () => {
           operatorIds,
           vettedKeysByOperator,
           signature,
-          legacyContext,
+          signerContext,
         ),
       ]);
 
@@ -855,7 +848,7 @@ describe('SecurityService', () => {
       const mockProviderCall = jest
         .spyOn(provider, 'call')
         .mockImplementation(async () => {
-          const iface = new Interface(SecurityAbi__factory.abi);
+          const iface = new utils.Interface(SecurityAbi__factory.abi);
           const result = [expected];
           return iface.encodeFunctionResult('ATTEST_MESSAGE_PREFIX', result);
         });
@@ -871,7 +864,7 @@ describe('SecurityService', () => {
       const mockProviderCall = jest
         .spyOn(provider, 'call')
         .mockImplementation(async () => {
-          const iface = new Interface(SecurityAbi__factory.abi);
+          const iface = new utils.Interface(SecurityAbi__factory.abi);
           const result = [expected];
           return iface.encodeFunctionResult('PAUSE_MESSAGE_PREFIX', result);
         });
@@ -887,7 +880,7 @@ describe('SecurityService', () => {
       const mockProviderCall = jest
         .spyOn(provider, 'call')
         .mockImplementation(async () => {
-          const iface = new Interface(SecurityAbi__factory.abi);
+          const iface = new utils.Interface(SecurityAbi__factory.abi);
           const result = [expected];
           return iface.encodeFunctionResult('UNVET_MESSAGE_PREFIX', result);
         });

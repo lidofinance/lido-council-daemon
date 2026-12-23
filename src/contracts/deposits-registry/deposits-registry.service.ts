@@ -170,9 +170,8 @@ export class DepositRegistryService {
     const fetchTimeEnd = performance.now();
     const fetchTime = Math.ceil(fetchTimeEnd - fetchTimeStart) / 1000;
 
-    const isRootValid = await this.sanityChecker.verifyUpdatedEvents(
-      finalizedBlockHash,
-    );
+    const isRootValid =
+      await this.sanityChecker.verifyUpdatedEvents(finalizedBlockHash);
 
     // Store the last event from the list of updated events separately
     // Unfortunately, we cannot validate each event individually upon insertion
@@ -265,9 +264,13 @@ export class DepositRegistryService {
     });
 
     const mergedEvents = cachedEvents.data.concat(freshEvents);
+    const invalidEventsCount =
+      this.store.getInvalidEventsCount() +
+      freshEvents.filter(({ valid }) => !valid).length;
 
     return {
       events: mergedEvents,
+      invalidEventsCount,
       startBlock: cachedEvents.headers.startBlock,
       endBlock,
     };

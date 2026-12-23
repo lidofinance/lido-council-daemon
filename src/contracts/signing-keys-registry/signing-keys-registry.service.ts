@@ -36,8 +36,9 @@ export class SigningKeysRegistryService {
    */
   public async handleNewBlock(
     currentStakingModulesAddresses: string[],
+    signal: AbortSignal,
   ): Promise<void> {
-    await this.updateEventsCache(currentStakingModulesAddresses);
+    await this.updateEventsCache(currentStakingModulesAddresses, signal);
   }
 
   /**
@@ -47,7 +48,11 @@ export class SigningKeysRegistryService {
    */
   public async initialize(currentStakingModulesAddresses: string[]) {
     await this.store.initialize();
-    await this.updateEventsCache(currentStakingModulesAddresses);
+    // the start-up update runs alone and has no timeout, so its signal is never aborted
+    await this.updateEventsCache(
+      currentStakingModulesAddresses,
+      new AbortController().signal,
+    );
   }
 
   /**
@@ -58,6 +63,9 @@ export class SigningKeysRegistryService {
    */
   public async updateEventsCache(
     currentStakingModulesAddresses: string[],
+    // A running request cannot be cancelled. The store checks the signal before every write:
+    // an aborted update must stop, because the next update may already continue from the stored header
+    signal: AbortSignal,
   ): Promise<void> {
     const fetchTimeStart = performance.now();
 
@@ -67,7 +75,7 @@ export class SigningKeysRegistryService {
 
     if (wasUpdated) {
       this.logger.log('Staking module list was updated. Deleting cache');
-      await this.store.deleteCache();
+      await this.store.deleteCache(signal);
     }
 
     const [finalizedBlock, initialCache] = await Promise.all([
@@ -107,15 +115,18 @@ export class SigningKeysRegistryService {
         currentStakingModulesAddresses,
       );
 
-      await this.store.insertEventsCacheBatch({
-        headers: {
-          ...initialCache.headers,
-          // as we update staking modules addresses always before run of this method, we can update value on every iteration
-          stakingModulesAddresses: currentStakingModulesAddresses,
-          endBlock: chunkEventGroup.endBlock,
+      await this.store.insertEventsCacheBatch(
+        {
+          headers: {
+            ...initialCache.headers,
+            // as we update staking modules addresses always before run of this method, we can update value on every iteration
+            stakingModulesAddresses: currentStakingModulesAddresses,
+            endBlock: chunkEventGroup.endBlock,
+          },
+          data: chunkEventGroup.events,
         },
-        data: chunkEventGroup.events,
-      });
+        signal,
+      );
 
       newEventsCount += chunkEventGroup.events.length;
 
@@ -329,11 +340,17 @@ export class SigningKeysRegistryService {
   public async setCachedEvents(
     cachedEvents: SigningKeyEventsCache,
   ): Promise<void> {
-    await this.store.deleteCache();
-    await this.store.insertEventsCacheBatch({
-      data: cachedEvents.data,
-      headers: cachedEvents.headers,
-    });
+    // a direct replacement of the cache is not a part of a guardian run
+    const { signal } = new AbortController();
+
+    await this.store.deleteCache(signal);
+    await this.store.insertEventsCacheBatch(
+      {
+        data: cachedEvents.data,
+        headers: cachedEvents.headers,
+      },
+      signal,
+    );
   }
 
   /**

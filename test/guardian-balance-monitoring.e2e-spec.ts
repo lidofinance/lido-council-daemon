@@ -4,9 +4,6 @@ import { toHexString } from '@chainsafe/ssz';
 // Constants
 import { SLEEP_FOR_RESULT, pk, sk } from './constants';
 
-// Mock rabbit straight away
-jest.mock('../src/transport/stomp/stomp.client.ts');
-
 import { setupTestingModule, initLevelDB } from './helpers/test-setup';
 import { SecurityService } from 'contracts/security';
 import { GuardianService } from 'guardian';
@@ -77,7 +74,7 @@ describe('Guardian balance ', () => {
     // dsm methods and council sign services
     securityService = moduleRef.get(SecurityService);
 
-    // rabbitmq message sending methods
+    // guardian message sending methods
     guardianMessageService = moduleRef.get(GuardianMessageService);
 
     // main service that check keys and make decision
@@ -228,7 +225,7 @@ describe('Guardian balance ', () => {
       await truncateTables();
 
       await levelDBService?.deleteCache();
-      await signKeyLevelDBService?.deleteCache();
+      await signKeyLevelDBService?.deleteCache(new AbortController().signal);
       await levelDBService?.close();
       await signKeyLevelDBService?.close();
     });

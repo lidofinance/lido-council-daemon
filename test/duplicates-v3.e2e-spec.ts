@@ -35,7 +35,6 @@ import { cutModulesKeys } from './helpers/reduce-keys';
 import { StakingModuleData } from 'guardian/interfaces';
 import { E2EDsmSetup, setupE2EDsm } from './helpers/dsm-version';
 
-jest.mock('../src/transport/stomp/stomp.client.ts');
 jest.setTimeout(300_000);
 
 describe('Duplicates e2e tests', () => {
@@ -114,7 +113,7 @@ describe('Duplicates e2e tests', () => {
     // keys api servies
     keysApiService = moduleRef.get(KeysApiService);
 
-    // rabbitmq message sending methods
+    // guardian message sending methods
     guardianMessageService = moduleRef.get(GuardianMessageService);
 
     // main service that check keys and make decision
@@ -202,6 +201,7 @@ describe('Duplicates e2e tests', () => {
 
     await signingKeysRegistryService.handleNewBlock(
       stakingRouterModuleAddresses,
+      new AbortController().signal,
     );
 
     const moduleWCMap = await (
@@ -336,7 +336,7 @@ describe('Duplicates e2e tests', () => {
       await truncateTables();
 
       await levelDBService?.deleteCache();
-      await signKeyLevelDBService?.deleteCache();
+      await signKeyLevelDBService?.deleteCache(new AbortController().signal);
       await levelDBService?.close();
       await signKeyLevelDBService?.close();
     });
@@ -538,7 +538,7 @@ describe('Duplicates e2e tests', () => {
       await truncateTables();
 
       await levelDBService?.deleteCache();
-      await signKeyLevelDBService?.deleteCache();
+      await signKeyLevelDBService?.deleteCache(new AbortController().signal);
       await levelDBService?.close();
       await signKeyLevelDBService?.close();
     });
@@ -703,7 +703,7 @@ describe('Duplicates e2e tests', () => {
       await truncateTables();
 
       await levelDBService?.deleteCache();
-      await signKeyLevelDBService?.deleteCache();
+      await signKeyLevelDBService?.deleteCache(new AbortController().signal);
       await levelDBService?.close();
       await signKeyLevelDBService?.close();
     });
@@ -862,7 +862,7 @@ describe('Duplicates e2e tests', () => {
       await truncateTables();
 
       await levelDBService?.deleteCache();
-      await signKeyLevelDBService?.deleteCache();
+      await signKeyLevelDBService?.deleteCache(new AbortController().signal);
       await levelDBService?.close();
       await signKeyLevelDBService?.close();
     });
@@ -1074,7 +1074,7 @@ describe('Duplicates e2e tests', () => {
       await testSetupProvider.send('evm_revert', [snapshotId]);
       await truncateTables();
       await levelDBService?.deleteCache();
-      await signKeyLevelDBService?.deleteCache();
+      await signKeyLevelDBService?.deleteCache(new AbortController().signal);
       await levelDBService?.close();
       await signKeyLevelDBService?.close();
     });

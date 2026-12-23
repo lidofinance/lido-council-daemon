@@ -1,5 +1,4 @@
-import { Signature } from '@ethersproject/bytes';
-import { ContractReceipt } from '@ethersproject/contracts';
+import { Signature, ContractReceipt, constants, utils } from 'ethers';
 import { Inject, Injectable, LoggerService } from '@nestjs/common';
 import { InjectMetric } from '@willsoto/nestjs-prometheus';
 import {
@@ -15,17 +14,15 @@ import {
 } from 'generated';
 import { RepositoryService } from 'contracts/repository';
 import { WINSTON_MODULE_NEST_PROVIDER } from 'nest-winston';
-import { Counter } from 'prom-client';
+import { Counter } from '@prometheus-io/client';
 import { BlockTag } from '@lido-nestjs/execution';
 import { SimpleFallbackJsonRpcBatchProvider } from '@lido-nestjs/execution';
 import { WalletService } from 'wallet';
 import {
   DSM_CONTRACT_SUPPORTED_VERSIONS,
-  DSM_CONTRACT_VERSION_5,
   ERC1271_INTERFACE_ID,
 } from './security.constants';
 import { DsmTxDeps, getDsmStrategy } from './dsm-version.strategy';
-import { constants, utils } from 'ethers';
 
 export type DsmVersion = 4 | 5;
 
@@ -204,20 +201,6 @@ export class SecurityService {
     const contract = this.repositoryService.getCachedDSMContract();
     const dsmAddress = utils.getAddress(contract.address);
     const dsmVersion = (await this.version(blockTag)) as DsmVersion;
-
-    if (dsmVersion !== DSM_CONTRACT_VERSION_5) {
-      this.walletService.selectLegacyWallet();
-      const delegateAddress = utils.getAddress(this.walletService.address);
-      const guardians = await this.getGuardians(blockTag);
-      return {
-        dsmAddress,
-        dsmVersion,
-        delegateAddress,
-        guardianAddress: delegateAddress,
-        guardianIndex: this.findGuardianIndex(guardians, delegateAddress),
-        mode: 'legacy-eoa',
-      };
-    }
 
     const configuredAddress = this.config.DELEGATION_CONTRACT_ADDRESS;
     if (!configuredAddress || !utils.isAddress(configuredAddress)) {
@@ -545,11 +528,7 @@ export class SecurityService {
   }
 
   private selectWallet(context: GuardianExecutionContext): void {
-    if (getDsmStrategy(context.dsmVersion).signer === 'delegate') {
-      this.walletService.selectDelegateWallet(context.delegateAddress);
-      return;
-    }
-    this.walletService.selectLegacyWallet();
+    this.walletService.selectDelegateWallet(context.delegateAddress);
   }
 
   /**

@@ -1,0 +1,26 @@
+name: "[K8S] Build and push lido-council-daemon to dev"
+
+run-name: "[K8S] Build and push lido-council-daemon:dev to dev"
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - develop
+    paths-ignore:
+      - '.github/**'
+      - 'test/**'
+      - 'docs/**'
+      - '**.md'
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-push:
+    uses: lidofinance/actions/.github/workflows/k8s-build-push-harbor.yml@main
+    with:
+      target: dev
+      harbor_project: team-staking-core
+      image: lido-council-daemon
+    secrets: inherit

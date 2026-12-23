@@ -29,6 +29,7 @@ import { KeysApiService } from 'keys-api/keys-api.service';
 import {
   MIN_KAPI_VERSION,
   GUARDIAN_PING_BLOCKS_PERIOD,
+  GUARDIAN_HANDLE_KEYS_TIMEOUT_MS,
 } from './guardian.constants';
 import { UnvettingService } from './unvetting/unvetting.service';
 import { RegistryKey } from 'keys-api/interfaces/RegistryKey';
@@ -38,10 +39,11 @@ import { SRModule } from 'keys-api/interfaces';
 import { SigningKeysRegistryService } from 'contracts/signing-keys-registry';
 import { InjectMetric } from '@willsoto/nestjs-prometheus';
 import { METRIC_GUARDIAN_INFO, METRIC_JOB_DURATION } from 'common/prometheus';
-import { Gauge, Histogram } from 'prom-client';
+import { Gauge, Histogram } from '@prometheus-io/client';
 import { DeepReadonly } from 'common/ts-utils';
 import { buildModuleWc } from './withdrawal-credentials';
 import { WalletService } from 'wallet';
+import { markReady } from 'health/readiness';
 
 @Injectable()
 export class GuardianService implements OnModuleInit {
@@ -124,6 +126,7 @@ export class GuardianService implements OnModuleInit {
         }
 
         this.subscribeToModulesUpdates();
+        markReady();
       } catch (error) {
         this.logger.error(error);
         process.exit(1);
@@ -185,9 +188,8 @@ export class GuardianService implements OnModuleInit {
         .startTimer();
 
       // fetch all lido keys
-      const { data: lidoKeys } = await this.keysApiService.getKeys(
-        firstRequestMeta,
-      );
+      const { data: lidoKeys } =
+        await this.keysApiService.getKeys(firstRequestMeta);
 
       endTimerKeysReq();
 
@@ -311,17 +313,26 @@ export class GuardianService implements OnModuleInit {
   /**
    * This method check keys and if they are correct send deposit message in queue, another way send unvet transaction
    */
-  @OneAtTime()
+  @OneAtTime(GUARDIAN_HANDLE_KEYS_TIMEOUT_MS, { abortSignalIndex: 3 })
   private async handleKeys(
     stakingModulesData: StakingModuleData[],
     blockData: BlockData,
     lidoKeys: DeepReadonly<RegistryKey[]>,
+    // argument 3: passed by OneAtTime and aborted on its timeout. After that the next run can start,
+    // so this run must not write to the cache, act on its data or save its block as processed
+    abortSignal?: AbortSignal,
   ) {
+    const signal = abortSignal as AbortSignal;
+
     // check lido keys
-    await this.checkKeys(stakingModulesData, blockData, lidoKeys);
+    await this.checkKeys(stakingModulesData, blockData, lidoKeys, signal);
+    signal.throwIfAborted();
     // unvet keys if need
     await this.handleUnvetting(stakingModulesData, blockData);
+    signal.throwIfAborted();
     await this.handleDeposit(stakingModulesData, blockData);
+    // a newer run may already have saved its block: this run must not move the state back
+    signal.throwIfAborted();
 
     const { blockHash, blockNumber } = blockData;
 
@@ -348,6 +359,7 @@ export class GuardianService implements OnModuleInit {
     stakingModulesData: StakingModuleData[],
     blockData: BlockData,
     lidoKeys: DeepReadonly<RegistryKey[]>,
+    signal: AbortSignal,
   ) {
     const stakingRouterModuleAddresses = stakingModulesData.map(
       (stakingModule) => stakingModule.stakingModuleAddress,
@@ -355,6 +367,7 @@ export class GuardianService implements OnModuleInit {
     // update cache if needs
     await this.signingKeysRegistryService.handleNewBlock(
       stakingRouterModuleAddresses,
+      signal,
     );
 
     // check keys on duplicates, attempts of front-run and check signatures
