@@ -1,5 +1,6 @@
 import { BlockDataCollectorService } from './block-data-collector.service';
 import { GuardianExecutionContext } from 'contracts/security';
+import { RegistryKey } from 'keys-api/interfaces/RegistryKey';
 
 describe('BlockDataCollectorService', () => {
   it('checks the balance after the guardian context selects the wallet', async () => {
@@ -30,6 +31,10 @@ describe('BlockDataCollectorService', () => {
         return false;
       }),
     };
+    const depositedEvents = { events: [] };
+    const lidoKeys = [{ key: '0xkey' }] as RegistryKey[];
+    const moduleWCMap = { '0xmodule': '0xwc' };
+    const checkInvalidSignatureDeposit = jest.fn().mockReturnValue(true);
     const service = new BlockDataCollectorService(
       {
         warn: jest.fn(),
@@ -40,23 +45,34 @@ describe('BlockDataCollectorService', () => {
       walletService as any,
       {
         getDepositRoot: jest.fn().mockResolvedValue('0xdeposit-root'),
-        getAllDepositedEvents: jest.fn().mockResolvedValue([]),
+        getAllDepositedEvents: jest.fn().mockResolvedValue(depositedEvents),
       } as any,
       securityService as any,
       {
         checkHistoricalFrontRun: jest.fn().mockReturnValue(false),
         checkWrongWCType: jest.fn().mockReturnValue(false),
+        checkInvalidSignatureDeposit,
       } as any,
     );
 
     const blockData = await service.getCurrentBlockData({
       blockNumber: 1,
       blockHash: '0xblock-hash',
-      moduleWCMap: {},
-      lidoKeys: [],
+      moduleWCMap,
+      lidoKeys,
     });
 
     expect(balanceWalletAddress).toBe(delegateAddress);
     expect(blockData.guardianContext).toBe(context);
+    expect(blockData).toMatchObject({
+      hasFrontRunning: false,
+      hasWrongWCType: false,
+      hasInvalidSignatureDeposit: true,
+    });
+    expect(checkInvalidSignatureDeposit).toHaveBeenCalledWith(
+      depositedEvents,
+      lidoKeys,
+      moduleWCMap,
+    );
   });
 });

@@ -185,7 +185,7 @@ export const PrometheusInvalidKeysProvider = makeGaugeProvider({
 
 export const PrometheusHistoricalFrontRunProvider = makeGaugeProvider({
   name: METRIC_HISTORICAL_FRONT_RUN_TOTAL,
-  help: 'Number of historical front-run and wrong WC type keys',
+  help: 'Number of historical front-run, wrong WC type and invalid signature deposit keys',
   labelNames: ['type'] as const,
 });
 

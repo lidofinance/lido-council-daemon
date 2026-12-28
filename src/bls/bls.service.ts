@@ -67,8 +67,14 @@ export class BlsService implements OnModuleInit {
         domain,
       );
 
-      const blsPublicKey = blst.PublicKey.fromBytes(depositMessage.pubkey);
-      const blsSignature = blst.Signature.fromBytes(fromHexString(signature));
+      const blsPublicKey = blst.PublicKey.fromBytes(
+        depositMessage.pubkey,
+        true,
+      );
+      const blsSignature = blst.Signature.fromBytes(
+        fromHexString(signature),
+        true,
+      );
 
       return blst.verify(signingRoot, blsPublicKey, blsSignature);
     } catch (error) {

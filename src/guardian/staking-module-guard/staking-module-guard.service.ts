@@ -8,7 +8,10 @@ import {
 import { SecurityService } from 'contracts/security';
 
 import { ContractsState, BlockData, StakingModuleData } from '../interfaces';
-import { GUARDIAN_DEPOSIT_RESIGNING_BLOCKS } from '../guardian.constants';
+import {
+  GUARDIAN_DEPOSIT_RESIGNING_BLOCKS,
+  LIDO_DEPOSIT_AMOUNT,
+} from '../guardian.constants';
 import { GuardianMetricsService } from '../guardian-metrics';
 import { GuardianMessageService } from '../guardian-message';
 
@@ -214,6 +217,74 @@ export class StakingModuleGuardService {
   }
 
   /**
+   * Anyone can send a deposit for a lido key. An event with the same signature,
+   * amount and WC as the lido deposit is either that deposit or its exact copy.
+   * Both have the same validity, so a third party cannot fake an invalid one.
+   */
+  private isLidoDeposit(
+    event: VerifiedDepositEvent,
+    key: DeepReadonly<RegistryKey>,
+    moduleWC: string,
+  ): boolean {
+    return (
+      event.pubkey === key.key &&
+      event.signature === key.depositSignature &&
+      event.amount === LIDO_DEPOSIT_AMOUNT &&
+      this.hasAcceptableWC(event, {
+        moduleAddress: key.moduleAddress,
+        wc: moduleWC,
+      })
+    );
+  }
+
+  /**
+   * Check if lido deposited any used key with an invalid signature (loss of ETH).
+   * The consensus layer creates no validator for such a deposit. If a valid deposit
+   * came earlier, the validator already exists and gets the ETH, so nothing is lost.
+   */
+  public checkInvalidSignatureDeposit(
+    depositedEvents: VerifiedDepositEventGroup,
+    lidoKeys: DeepReadonly<RegistryKey[]>,
+    moduleAddressToWC: DeepReadonly<Record<string, string>>,
+  ): boolean {
+    const earliestValidDeposits = this.getEarliestDeposits(
+      depositedEvents,
+      this.getUsedKeyExpectedWCs(lidoKeys, moduleAddressToWC),
+    );
+
+    const lostEvents = depositedEvents.events.filter((event) => {
+      if (event.valid) return false;
+
+      const validDeposit = earliestValidDeposits.get(event.pubkey);
+      return !validDeposit || this.isFirstEventEarlier(event, validDeposit);
+    });
+    const lostPubkeys = new Set(lostEvents.map(({ pubkey }) => pubkey));
+
+    // Check every key entry: the same pubkey can be deposited more than once,
+    // each time with its own signature
+    const lostKeys = lidoKeys.filter(
+      (key) =>
+        key.used &&
+        lostPubkeys.has(key.key) &&
+        lostEvents.some((event) =>
+          this.isLidoDeposit(event, key, moduleAddressToWC[key.moduleAddress]),
+        ),
+    );
+
+    this.guardianMetricsService.collectInvalidSignatureDepositMetrics(
+      lostKeys.length,
+    );
+
+    if (lostKeys.length > 0) {
+      this.logger.warn('Found lido deposits with an invalid signature', {
+        lostKeys: lostKeys.map(({ key }) => key),
+      });
+    }
+
+    return lostKeys.length > 0;
+  }
+
+  /**
    * Return intersections with previously deposited keys
    */
   public getFrontRunAttempts(
@@ -316,6 +387,7 @@ export class StakingModuleGuardService {
       blockNumber,
       hasFrontRunning: blockData.hasFrontRunning,
       hasWrongWCType: blockData.hasWrongWCType,
+      hasInvalidSignatureDeposit: blockData.hasInvalidSignatureDeposit,
     });
 
     // Call pause without waiting for completion

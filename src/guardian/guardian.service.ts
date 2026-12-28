@@ -208,7 +208,9 @@ export class GuardianService implements OnModuleInit {
 
       if (
         !blockData.alreadyPausedDeposits &&
-        (blockData.hasFrontRunning || blockData.hasWrongWCType)
+        (blockData.hasFrontRunning ||
+          blockData.hasWrongWCType ||
+          blockData.hasInvalidSignatureDeposit)
       ) {
         await this.stakingModuleGuardService.handlePause(blockData);
         return;
@@ -430,6 +432,7 @@ export class GuardianService implements OnModuleInit {
             stakingModuleData,
             blockData.hasFrontRunning,
             blockData.hasWrongWCType,
+            blockData.hasInvalidSignatureDeposit,
             blockData.alreadyPausedDeposits,
             stakingModuleData.stakingModuleId,
           )
@@ -449,6 +452,7 @@ export class GuardianService implements OnModuleInit {
     stakingModuleData: StakingModuleData,
     hasFrontRunning: boolean,
     hasWrongWCType: boolean,
+    hasInvalidSignatureDeposit: boolean,
     alreadyPausedDeposits: boolean,
     stakingModuleId: number,
   ): boolean {
@@ -465,6 +469,7 @@ export class GuardianService implements OnModuleInit {
       alreadyPausedDeposits ||
       hasFrontRunning ||
       hasWrongWCType ||
+      hasInvalidSignatureDeposit ||
       stakingModuleData.isModuleDepositsPaused;
 
     if (ignoreDeposits) {
@@ -474,6 +479,7 @@ export class GuardianService implements OnModuleInit {
         alreadyPausedDeposits,
         hasFrontRunning,
         hasWrongWCType,
+        hasInvalidSignatureDeposit,
         isModuleDepositsPaused: stakingModuleData.isModuleDepositsPaused,
         stakingModuleId,
       });
