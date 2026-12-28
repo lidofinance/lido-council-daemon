@@ -13,5 +13,6 @@ export interface BlockData {
   alreadyPausedDeposits: boolean;
   hasFrontRunning: boolean;
   hasWrongWCType: boolean;
+  hasInvalidSignatureDeposit: boolean;
   walletBalanceCritical: boolean;
 }

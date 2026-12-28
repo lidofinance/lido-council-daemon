@@ -49,6 +49,23 @@ describe('BlsService', () => {
     await blsService.onModuleInit();
   });
 
+  describe('points outside the subgroup', () => {
+    it('should return false when the pubkey is outside the G1 subgroup', () => {
+      // P + T, where T = (0, 2) has order 3. The pairing ignores T, so the signature
+      // matches, but the consensus layer rejects the pubkey (KeyValidate).
+      expect(
+        blsService.verify({
+          pubkey:
+            '0x9981dc3bae8e83b4070cec719302e3bc7463eb11e70ba940e92ea6b4e9974f306cc64f5355776e53f40aae4db1bea285',
+          wc: '0x010000000000000000000000b9d7934878b5fb9610b3fe8a5e441e8fad7e293f',
+          amount: '0x0040597307000000',
+          signature:
+            '0x86570e877132be4568b9671070a4638a4327fa52e33afa6a619f6513a092af2a272d9feaee635660d1782b3e1da3d82f14762519a011c7e47d15a4a875b7989c77d86f18e4443f8ad1ed5e2d881bc0565a4bfebbfe6811d5490e4b87dbdfdfad',
+        }),
+      ).toBe(false);
+    });
+  });
+
   describe('valid signature', () => {
     it('should return true on valid 1 eth deposit', async () => {
       // https://beaconcha.in/validator/0x933ad9491b62059dd065b560d256d8957a8c402cc6e8d8ee7290ae11e8f7329267a8811c397529dac52ae1342ba58c95#deposits

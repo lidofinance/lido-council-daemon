@@ -77,6 +77,13 @@ export class BlockDataCollectorService {
         moduleWCMap,
       );
 
+      const hasInvalidSignatureDeposit =
+        this.stakingModuleGuardService.checkInvalidSignatureDeposit(
+          depositedEvents,
+          lidoKeys,
+          moduleWCMap,
+        );
+
       const alreadyPausedDeposits = await this.alreadyPausedDeposits(blockHash);
 
       if (alreadyPausedDeposits) {
@@ -98,6 +105,7 @@ export class BlockDataCollectorService {
         alreadyPausedDeposits,
         hasFrontRunning,
         hasWrongWCType,
+        hasInvalidSignatureDeposit,
         walletBalanceCritical,
       };
     } catch (error) {

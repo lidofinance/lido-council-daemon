@@ -957,6 +957,105 @@ describe('Front-run e2e tests', () => {
     });
   });
 
+  // Invalid signature deposit: Lido deposits a key whose signature is invalid, so the
+  // consensus layer creates no validator and the ETH is lost. The deposit is real:
+  // the daemon reads its event from the fork and checks the signature itself.
+  describe('Invalid signature deposit', () => {
+    let snapshotId: number;
+
+    beforeAll(async () => {
+      snapshotId = await testSetupProvider.send('evm_snapshot', []);
+      await waitKAPIUpdateModulesKeys();
+
+      const moduleRef = await setupTestingModule();
+      await setupTestingServices(moduleRef);
+      setupMocks();
+    });
+
+    afterAll(async () => {
+      jest.clearAllMocks();
+      await testSetupProvider.send('evm_revert', [snapshotId]);
+      await truncateTables();
+
+      await levelDBService?.deleteCache();
+      await signKeyLevelDBService?.deleteCache(new AbortController().signal);
+      await levelDBService?.close();
+      await signKeyLevelDBService?.close();
+    });
+
+    test('Add and vet a key with an invalid signature', async () => {
+      const currentBlock = await provider.getBlock('latest');
+      // signed for other WC, so the signature is invalid for the lido deposit
+      const { signature: invalidSignature } = await signDeposit(
+        frontrunPK,
+        frontrunSK,
+        BAD_WC,
+      );
+      await nor.addSigningKey(
+        firstOperator.index,
+        1,
+        toHexString(frontrunPK),
+        toHexString(invalidSignature),
+        firstOperator.rewardAddress,
+      );
+      // vetted key (3 → 4)
+      await nor.setStakingLimit(firstOperator.index, 4);
+      await waitForNewerBlock(currentBlock.number);
+    });
+
+    test('Set cache to current block', async () => {
+      const currentBlock = await provider.getBlock('latest');
+
+      await levelDBService.setCachedEvents({
+        data: [],
+        headers: {
+          startBlock: currentBlock.number,
+          endBlock: currentBlock.number,
+        },
+      });
+
+      await signingKeysRegistryService.setCachedEvents({
+        data: [],
+        headers: {
+          startBlock: currentBlock.number,
+          endBlock: currentBlock.number,
+          stakingModulesAddresses,
+        },
+      });
+    });
+
+    test('Deposit the key', async () => {
+      // curated module id - 1
+      await prioritizeShareLimit(1);
+      await deposit(1);
+      // the deposit takes several blocks, so wait for the last one
+      const currentBlock = await provider.getBlock('latest');
+      await waitForNewerOrEqBlock(currentBlock.number);
+
+      const {
+        data: { keys },
+      } = await keysApiService.getModuleKeys(1, firstOperator.index);
+      const depositedKey = keys.find(
+        ({ key }) => key === toHexString(frontrunPK),
+      );
+      expect(depositedKey?.used).toBe(true);
+    }, 60_000);
+
+    test('Pause happen', async () => {
+      await guardianService.handleNewBlock();
+
+      const securityContract = SecurityAbi__factory.connect(
+        securityModuleAddress,
+        provider,
+      );
+      await waitForDepositsPaused(securityContract);
+
+      expect(await securityContract.isDepositsPaused()).toBe(true);
+      expect(sendPauseMessage).toHaveBeenCalledTimes(1);
+      expect(sendDepositMessage).toHaveBeenCalledTimes(0);
+    });
+  });
+
   // Cross-type keys: a VETTED-UNUSED key in a 0x01 module whose deposit history
   // carries a VALID Lido WC of another type (e.g. the 0x02 WC of CMv2, id 5).
   // Unlike wrong-WC-type (used keys → global pause), this is a per-module issue:

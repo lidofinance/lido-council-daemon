@@ -171,4 +171,11 @@ export class GuardianMetricsService {
       wrongWCTypeCount,
     );
   }
+
+  public collectInvalidSignatureDepositMetrics(lostKeysCount: number) {
+    this.historicalFrontRunCounter.set(
+      { type: 'invalid_signature_deposit' },
+      lostKeysCount,
+    );
+  }
 }

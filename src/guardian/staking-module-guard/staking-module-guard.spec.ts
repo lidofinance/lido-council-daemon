@@ -12,6 +12,7 @@ import { GuardianMetricsModule } from '../guardian-metrics';
 import { GuardianMessageService } from '../guardian-message';
 import { StakingModuleGuardService } from './staking-module-guard.service';
 import { LEGACY_WITHDRAWAL_CREDENTIALS } from '../withdrawal-credentials';
+import { GuardianMetricsService } from '../guardian-metrics';
 
 import { KeysValidationModule } from 'guardian/keys-validation/keys-validation.module';
 import { vettedKeys } from './keys.fixtures';
@@ -47,6 +48,7 @@ describe('StakingModuleGuardService', () => {
   let guardianMessageService: GuardianMessageService;
   let keysApiService: KeysApiService;
   let configuration: Configuration;
+  let guardianMetricsService: GuardianMetricsService;
 
   beforeEach(async () => {
     const moduleRef = await Test.createTestingModule({
@@ -83,6 +85,7 @@ describe('StakingModuleGuardService', () => {
     guardianMessageService = moduleRef.get(GuardianMessageService);
     keysApiService = moduleRef.get(KeysApiService);
     configuration = moduleRef.get(Configuration);
+    guardianMetricsService = moduleRef.get(GuardianMetricsService);
 
     jest.spyOn(loggerService, 'log').mockImplementation(() => undefined);
     jest.spyOn(loggerService, 'warn').mockImplementation(() => undefined);
@@ -743,6 +746,183 @@ describe('StakingModuleGuardService', () => {
         { [LEGACY_MODULE_ADDR]: WC_01 },
       );
       expect(result).toBe(false);
+    });
+  });
+
+  describe('checkInvalidSignatureDeposit', () => {
+    // mainnet Curated module: the only one with a legacy WC
+    const MODULE_ADDR = '0x55032650b14df07b85bF18A3a3eC8E0Af2e028d5';
+    const LIDO_WC =
+      '0x010000000000000000000000aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+    const FOREIGN_WC =
+      '0x010000000000000000000000bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
+    // little-endian gwei, as in the deposit contract events
+    const LIDO_AMOUNT = '0x0040597307000000';
+    const ONE_ETH = '0x00ca9a3b00000000';
+    const PUBKEY = '0xkey';
+    const LIDO_SIGNATURE = '0xlidosig';
+
+    const lidoKey = {
+      key: PUBKEY,
+      depositSignature: LIDO_SIGNATURE,
+      operatorIndex: 0,
+      used: true,
+      index: 0,
+      moduleAddress: MODULE_ADDR,
+      vetted: true,
+    };
+
+    // by default it is the lido deposit with an invalid signature
+    const makeEvent = (overrides: Record<string, unknown> = {}) => ({
+      pubkey: PUBKEY,
+      wc: LIDO_WC,
+      amount: LIDO_AMOUNT,
+      signature: LIDO_SIGNATURE,
+      valid: false,
+      blockNumber: 100,
+      logIndex: 5,
+      ...overrides,
+    });
+
+    const validDeposit = { valid: true, signature: '0xothersig' };
+
+    const check = (events: unknown[], keys = [lidoKey]) =>
+      stakingModuleGuardService.checkInvalidSignatureDeposit(
+        { events } as any,
+        keys,
+        { [MODULE_ADDR]: LIDO_WC },
+      );
+
+    it('should return true when the lido deposit has an invalid signature', () => {
+      expect(check([makeEvent()])).toBe(true);
+    });
+
+    it('should return false when the lido deposit is valid', () => {
+      expect(check([makeEvent({ valid: true })])).toBe(false);
+    });
+
+    it('should return false when the key is not used', () => {
+      expect(check([makeEvent()], [{ ...lidoKey, used: false }])).toBe(false);
+    });
+
+    it.each([
+      ['in a later block', { blockNumber: 101, logIndex: 0 }],
+      ['later in the same block', { logIndex: 6 }],
+    ])('should return true when a valid deposit comes %s', (_, position) => {
+      const later = makeEvent({ ...validDeposit, ...position });
+
+      expect(check([makeEvent(), later])).toBe(true);
+      expect(check([later, makeEvent()])).toBe(true);
+    });
+
+    it.each([
+      ['in an earlier block', { blockNumber: 99, logIndex: 9 }],
+      ['earlier in the same block', { logIndex: 4 }],
+    ])('should return false when a valid deposit comes %s', (_, position) => {
+      const earlier = makeEvent({ ...validDeposit, ...position });
+
+      expect(check([earlier, makeEvent()])).toBe(false);
+      expect(check([makeEvent(), earlier])).toBe(false);
+    });
+
+    it.each([
+      ['another signature', { signature: '0xjunk' }],
+      ['another amount', { amount: ONE_ETH }],
+      ['another WC', { wc: FOREIGN_WC }],
+    ])(
+      'should ignore an invalid third-party deposit with %s',
+      (_, difference) => {
+        const junk = makeEvent({ ...difference, blockNumber: 50 });
+
+        expect(check([junk, makeEvent({ valid: true })])).toBe(false);
+      },
+    );
+
+    it('should respect the legacy WC of the module', () => {
+      configuration.CHAIN_ID = 1;
+      const [{ wc, validUntilBlock }] =
+        LEGACY_WITHDRAWAL_CREDENTIALS[1][MODULE_ADDR.toLowerCase()];
+
+      expect(check([makeEvent({ wc, blockNumber: validUntilBlock })])).toBe(
+        true,
+      );
+      expect(check([makeEvent({ wc, blockNumber: validUntilBlock + 1 })])).toBe(
+        false,
+      );
+    });
+
+    it('should return true when the same pubkey is deposited again with a valid signature', () => {
+      const validSignature = '0xvalidsig';
+      const events = [
+        makeEvent(),
+        makeEvent({ valid: true, signature: validSignature, logIndex: 6 }),
+      ];
+      const secondKey = {
+        ...lidoKey,
+        index: 1,
+        depositSignature: validSignature,
+      };
+
+      expect(check(events, [lidoKey, secondKey])).toBe(true);
+      expect(check(events, [secondKey, lidoKey])).toBe(true);
+    });
+
+    it('should use the WC of the own module when a pubkey is in two modules', () => {
+      const otherModuleAddr = '0xothermodule';
+      const otherModuleWC = LIDO_WC.replace('0x01', '0x02');
+      const keys = [
+        lidoKey,
+        {
+          ...lidoKey,
+          moduleAddress: otherModuleAddr,
+          depositSignature: '0xvalidsig',
+        },
+      ];
+
+      const result = stakingModuleGuardService.checkInvalidSignatureDeposit(
+        { events: [makeEvent()] } as any,
+        keys,
+        { [otherModuleAddr]: otherModuleWC, [MODULE_ADDR]: LIDO_WC },
+      );
+      expect(result).toBe(true);
+    });
+
+    it('should not mix up events of different pubkeys', () => {
+      const junk = makeEvent({ signature: '0xjunk', blockNumber: 50 });
+      const lidoDeposit = makeEvent({ valid: true });
+      // the lido signature is copied to a pubkey that is not a lido key
+      const copyForOtherPubkey = makeEvent({ pubkey: '0xotherkey' });
+
+      expect(check([junk, lidoDeposit, copyForOtherPubkey])).toBe(false);
+    });
+
+    it('should count a lost key once', () => {
+      const collectMetrics = jest.spyOn(
+        guardianMetricsService,
+        'collectInvalidSignatureDepositMetrics',
+      );
+      const validKey = { ...lidoKey, key: '0xvalidkey' };
+
+      check(
+        [
+          makeEvent(),
+          makeEvent({ logIndex: 6 }),
+          makeEvent({ pubkey: validKey.key, valid: true }),
+        ],
+        [lidoKey, validKey],
+      );
+
+      expect(collectMetrics).toHaveBeenCalledWith(1);
+    });
+
+    it('should throw when the module of a used key is unknown', () => {
+      expect(() =>
+        stakingModuleGuardService.checkInvalidSignatureDeposit(
+          { events: [makeEvent()] } as any,
+          [lidoKey],
+          {},
+        ),
+      ).toThrow('Unexpected module address');
     });
   });
 

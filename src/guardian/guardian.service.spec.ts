@@ -38,6 +38,7 @@ import { providers } from 'ethers';
 import { WalletService } from 'wallet';
 import { StakingRouterService } from 'contracts/staking-router';
 import { SigningKeysRegistryService } from 'contracts/signing-keys-registry';
+import { BlockData } from './interfaces';
 
 describe('GuardianService', () => {
   let keysApiService: KeysApiService;
@@ -289,17 +290,20 @@ describe('GuardianService', () => {
       moduleData = {},
       hasFrontRunning = false,
       hasWrongWCType = false,
+      hasInvalidSignatureDeposit = false,
       alreadyPausedDeposits = false,
     }: {
       moduleData?: Record<string, unknown>;
       hasFrontRunning?: boolean;
       hasWrongWCType?: boolean;
+      hasInvalidSignatureDeposit?: boolean;
       alreadyPausedDeposits?: boolean;
     } = {}) =>
       (guardianService as any).ignoreDeposits(
         makeModuleData(moduleData),
         hasFrontRunning,
         hasWrongWCType,
+        hasInvalidSignatureDeposit,
         alreadyPausedDeposits,
         1,
       );
@@ -325,6 +329,11 @@ describe('GuardianService', () => {
 
     it('should ignore deposits when hasWrongWCType is true', () => {
       const result = ignoreDeposits({ hasWrongWCType: true });
+      expect(result).toBe(true);
+    });
+
+    it('should ignore deposits when hasInvalidSignatureDeposit is true', () => {
+      const result = ignoreDeposits({ hasInvalidSignatureDeposit: true });
       expect(result).toBe(true);
     });
 
@@ -471,6 +480,83 @@ describe('GuardianService', () => {
 
     expect(isNeedToProcessNewStatMock).toHaveBeenCalledTimes(1);
     expect(getOperatorsAndModulesMock).toHaveBeenCalledTimes(1);
+  });
+
+  describe('pause conditions', () => {
+    const runCycle = async (flags: Partial<BlockData>) => {
+      const meta = {
+        elBlockSnapshot: {
+          blockNumber: 1,
+          blockHash: '0xhash',
+          timestamp: 0,
+          lastChangedBlockHash: '',
+        },
+      };
+      jest
+        .spyOn(keysApiService, 'getModules')
+        .mockResolvedValue({ data: [], ...meta });
+      jest
+        .spyOn(keysApiService, 'getKeys')
+        .mockResolvedValue({ data: [], meta });
+
+      jest
+        .spyOn(repositoryService, 'initCachedContracts')
+        .mockResolvedValue(undefined);
+
+      const service = guardianService as any;
+      jest
+        .spyOn(service.depositService, 'handleNewBlock')
+        .mockResolvedValue(undefined);
+      jest.spyOn(service, 'setGuardianExecutionContext').mockReturnValue(null);
+      jest.spyOn(service, 'collectData').mockResolvedValue({
+        stakingModulesData: [],
+        blockData: {
+          guardianContext: {},
+          alreadyPausedDeposits: false,
+          hasFrontRunning: false,
+          hasWrongWCType: false,
+          hasInvalidSignatureDeposit: false,
+          ...flags,
+        },
+      });
+      const handlePause = jest
+        .spyOn(service.stakingModuleGuardService, 'handlePause')
+        .mockResolvedValue(undefined);
+      const handleKeys = jest
+        .spyOn(service, 'handleKeys')
+        .mockResolvedValue(undefined);
+
+      await guardianService.handleNewBlock();
+
+      return { handlePause, handleKeys };
+    };
+
+    it.each([
+      'hasFrontRunning',
+      'hasWrongWCType',
+      'hasInvalidSignatureDeposit',
+    ])('should pause and skip deposits when %s is true', async (flag) => {
+      const { handlePause, handleKeys } = await runCycle({ [flag]: true });
+
+      expect(handlePause).toHaveBeenCalledTimes(1);
+      expect(handleKeys).not.toHaveBeenCalled();
+    });
+
+    it('should not pause when no condition is met', async () => {
+      const { handlePause, handleKeys } = await runCycle({});
+
+      expect(handlePause).not.toHaveBeenCalled();
+      expect(handleKeys).toHaveBeenCalledTimes(1);
+    });
+
+    it('should not pause again when deposits are already paused', async () => {
+      const { handlePause } = await runCycle({
+        hasInvalidSignatureDeposit: true,
+        alreadyPausedDeposits: true,
+      });
+
+      expect(handlePause).not.toHaveBeenCalled();
+    });
   });
 
   /**
